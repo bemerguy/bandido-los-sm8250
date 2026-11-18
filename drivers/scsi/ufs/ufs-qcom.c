@@ -1657,7 +1657,7 @@ static void ufs_qcom_pm_qos_req_start(struct ufs_hba *hba, struct request *req)
 		return;
 
 	host = ufshcd_get_variant(hba);
-	if (!host->pm_qos.groups)
+	if (!host->pm_qos.groups || !host->pm_qos.is_enabled)
 		return;
 
 	group = &host->pm_qos.groups[ufs_qcom_cpu_to_group(host, req->cpu)];
@@ -1699,13 +1699,18 @@ static void ufs_qcom_pm_qos_req_end(struct ufs_hba *hba, struct request *req,
 	bool should_lock)
 {
 	unsigned long flags = 0;
+	struct ufs_qcom_host *host;
 
 	if (!hba || !req)
 		return;
 
+	host = ufshcd_get_variant(hba);
+	if (!host->pm_qos.groups || !host->pm_qos.is_enabled)
+		return;
+
 	if (should_lock)
 		spin_lock_irqsave(hba->host->host_lock, flags);
-	__ufs_qcom_pm_qos_req_end(ufshcd_get_variant(hba), req->cpu);
+	__ufs_qcom_pm_qos_req_end(host, req->cpu);
 	if (should_lock)
 		spin_unlock_irqrestore(hba->host->host_lock, flags);
 }
@@ -1988,7 +1993,7 @@ static int ufs_qcom_pm_qos_init(struct ufs_qcom_host *host)
 	if (device_create_file(host->hba->var->dev, attr))
 		dev_dbg(host->hba->dev, "Failed to create sysfs for pm_qos enable\n");
 
-	host->pm_qos.is_enabled = true;
+	host->pm_qos.is_enabled = false;
 
 	return 0;
 
