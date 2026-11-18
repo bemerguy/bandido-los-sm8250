@@ -62,7 +62,7 @@ static DEFINE_IDR(zram_index_idr);
 static DEFINE_MUTEX(zram_index_mutex);
 
 static int zram_major;
-static const char *default_compressor = "lz4";
+static const char *default_compressor = "zstd";
 
 /* Module params (documentation at end) */
 static unsigned int num_devices = 1;
@@ -3360,12 +3360,14 @@ static ssize_t disksize_store(struct device *dev,
 	zram->disksize = disksize;
 	set_capacity(zram->disk, zram->disksize >> SECTOR_SHIFT);
 
-	zram->recomp_wrkmem = vmalloc(LZ4HC_MEM_COMPRESS);
-	zram->recomp_buf = kmalloc(2 * PAGE_SIZE, GFP_KERNEL);
-	if (zram->recomp_wrkmem && zram->recomp_buf) {
-		zram->recomp_next = jiffies;
-		queue_delayed_work(system_freezable_power_efficient_wq,
-				   &zram->recomp_work, ZRAM_RECOMP_INTERVAL);
+	if (!strcmp(zram->compressor, "lz4")) {
+		zram->recomp_wrkmem = vmalloc(LZ4HC_MEM_COMPRESS);
+		zram->recomp_buf = kmalloc(2 * PAGE_SIZE, GFP_KERNEL);
+		if (zram->recomp_wrkmem && zram->recomp_buf) {
+			zram->recomp_next = jiffies;
+			queue_delayed_work(system_freezable_power_efficient_wq,
+					   &zram->recomp_work, ZRAM_RECOMP_INTERVAL);
+		}
 	}
 
 	revalidate_disk(zram->disk);
