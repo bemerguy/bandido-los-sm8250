@@ -6686,10 +6686,11 @@ out:
 		}
 
 		/*
-		 * As there is now likely space, wakeup kcompact to defragment
-		 * pageblocks.
+		 * Only wake kcompactd for the actual requested allocation order;
+		 * compacting entire pageblock_order (2MB) on order-0 reclaim
+		 * thrashes memory bandwidth under pressure.
 		 */
-		wakeup_kcompactd(pgdat, pageblock_order, classzone_idx);
+		wakeup_kcompactd(pgdat, order, classzone_idx);
 	}
 
 	snapshot_refaults(NULL, pgdat);
