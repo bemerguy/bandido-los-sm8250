@@ -868,6 +868,7 @@ error_power_up:
 	mhi_deinit_pci_dev(mhi_cntrl);
 
 error_pci_probe:
+	mhi_dev->powered_on = false;
 	mhi_arch_pcie_deinit(mhi_cntrl);
 
 	return ret;
