@@ -2638,7 +2638,7 @@ int sysctl_compact_memory;
  * aggressively the kernel should compact memory in the
  * background. It takes values in the range [0, 100].
  */
-unsigned int __read_mostly sysctl_compaction_proactiveness = 20;
+unsigned int __read_mostly sysctl_compaction_proactiveness = 0;
 unsigned int __read_mostly sysctl_compaction_proactiveness_screen_off = 40;
 
 /*
