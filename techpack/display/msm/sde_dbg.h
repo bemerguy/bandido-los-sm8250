@@ -78,8 +78,7 @@ enum sde_dbg_dump_context {
  */
 #define SDE_REG_LOG_RSCC    33
 
-#define SDE_EVTLOG_DEFAULT_ENABLE (SDE_EVTLOG_CRITICAL | SDE_EVTLOG_IRQ | \
-		SDE_EVTLOG_EXTERNAL)
+#define SDE_EVTLOG_DEFAULT_ENABLE 0
 
 /*
  * evtlog will print this number of entries when it is called through
@@ -167,46 +166,36 @@ extern struct sde_dbg_reglog *sde_dbg_base_reglog;
 /**
  * SDE_REG_LOG - Write register write to the register log
  */
-#define SDE_REG_LOG(blk_id, val, addr) sde_reglog_log(blk_id, val, addr)
+#define SDE_REG_LOG(blk_id, val, addr) do { (void)(blk_id); (void)(val); (void)(addr); } while (0)
 
 /**
  * SDE_EVT32 - Write a list of 32bit values to the event log, default area
  * ... - variable arguments
  */
-#define SDE_EVT32(...) sde_evtlog_log(sde_dbg_base_evtlog, __func__, \
-		__LINE__, SDE_EVTLOG_ALWAYS, ##__VA_ARGS__, \
-		SDE_EVTLOG_DATA_LIMITER)
+#define SDE_EVT32(...) do { } while (0)
 
 /**
  * SDE_EVT32_VERBOSE - Write a list of 32bit values for verbose event logging
  * ... - variable arguments
  */
-#define SDE_EVT32_VERBOSE(...) sde_evtlog_log(sde_dbg_base_evtlog, __func__, \
-		__LINE__, SDE_EVTLOG_VERBOSE, ##__VA_ARGS__, \
-		SDE_EVTLOG_DATA_LIMITER)
+#define SDE_EVT32_VERBOSE(...) do { } while (0)
 
 /**
  * SDE_EVT32_IRQ - Write a list of 32bit values to the event log, IRQ area
  * ... - variable arguments
  */
-#define SDE_EVT32_IRQ(...) sde_evtlog_log(sde_dbg_base_evtlog, __func__, \
-		__LINE__, SDE_EVTLOG_IRQ, ##__VA_ARGS__, \
-		SDE_EVTLOG_DATA_LIMITER)
+#define SDE_EVT32_IRQ(...) do { } while (0)
 
 /**
  * SDE_EVT32_EXTERNAL - Write a list of 32bit values for external display events
  * ... - variable arguments
  */
-#define SDE_EVT32_EXTERNAL(...) sde_evtlog_log(sde_dbg_base_evtlog, __func__, \
-		__LINE__, SDE_EVTLOG_EXTERNAL, ##__VA_ARGS__, \
-		SDE_EVTLOG_DATA_LIMITER)
+#define SDE_EVT32_EXTERNAL(...) do { } while (0)
 /**
  * SDE_EVT32_REGWRITE - Write a list of 32bit values for register writes logging
  * ... - variable arguments
  */
-#define SDE_EVT32_REGWRITE(...) sde_evtlog_log(sde_dbg_base_evtlog, __func__, \
-		__LINE__, SDE_EVTLOG_REGWRITE, ##__VA_ARGS__, \
-		SDE_EVTLOG_DATA_LIMITER)
+#define SDE_EVT32_REGWRITE(...) do { } while (0)
 
 /**
  * SDE_DBG_DUMP - trigger dumping of all sde_dbg facilities
