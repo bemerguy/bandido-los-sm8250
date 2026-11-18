@@ -336,7 +336,7 @@ int watermark_boost_factor __read_mostly;
 /* Set watermark_boost_factor 0 by default(disable) */
 int watermark_boost_factor __read_mostly;
 #endif
-int watermark_scale_factor = 125;
+int watermark_scale_factor = 160;
 
 /*
  * Extra memory for the system to try freeing. Used to temporarily
@@ -8020,7 +8020,7 @@ int __meminit init_per_zone_wmark_min(void)
 	lowmem_kbytes = nr_free_buffer_pages() * (PAGE_SIZE >> 10);
 	new_min_free_kbytes = int_sqrt(lowmem_kbytes * 16);
 
-	min_free_kbytes = 49152;
+	min_free_kbytes = 24576;
 	setup_per_zone_wmarks();
 	refresh_zone_stat_thresholds();
 	setup_per_zone_lowmem_reserve();
