@@ -431,6 +431,19 @@ static int __init hugepage_init(void)
 		return 0;
 	}
 
+	/*
+	 * On <= 6GB systems (where kzerod's hugepage pool quota is 0),
+	 * fall back from "always" to "madvise" so 2MB anonymous faults
+	 * don't hit thp_fault_fallback and wake kcompactd for order-9.
+	 */
+	if (totalram_pages <= (6UL << (30 - PAGE_SHIFT)) &&
+	    test_bit(TRANSPARENT_HUGEPAGE_FLAG, &transparent_hugepage_flags)) {
+		clear_bit(TRANSPARENT_HUGEPAGE_FLAG,
+			  &transparent_hugepage_flags);
+		set_bit(TRANSPARENT_HUGEPAGE_REQ_MADV_FLAG,
+			&transparent_hugepage_flags);
+	}
+
 	err = start_stop_khugepaged();
 	if (err)
 		goto err_khugepaged;
