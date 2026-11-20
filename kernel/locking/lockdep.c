@@ -3307,8 +3307,8 @@ static unsigned long lockdep_walk_stack(unsigned long addr)
 	bool end_search = false;
 	int counter = 0;
 
-	frame.fp = (unsigned long)__builtin_frame_address(0);
-	frame.pc = (unsigned long)lockdep_walk_stack;
+	start_backtrace(&frame, (unsigned long)__builtin_frame_address(0),
+			(unsigned long)lockdep_walk_stack);
 
 	while (counter < MAX_ITR) {
 		counter++;

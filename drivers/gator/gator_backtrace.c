@@ -94,10 +94,7 @@ static void kernel_backtrace(int cpu, struct pt_regs *const regs)
     frame.lr = regs->ARM_lr;
     frame.pc = regs->ARM_pc;
 #else
-    frame.fp = regs->regs[29];
-    // build Err no member named 'sp' in 'struct stackframe' in Exynos9830
-    // frame.sp = regs->sp;
-    frame.pc = regs->pc;
+    start_backtrace(&frame, regs->regs[29], regs->pc);
 #endif
 
     walk_stackframe(current, &frame, report_trace, &depth);
