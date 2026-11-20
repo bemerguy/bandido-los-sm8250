@@ -3,4 +3,5 @@
 	url = https://github.com/osm0sis/AnyKernel3.git
 [submodule "KernelSU-Next"]
 	path = KernelSU-Next
-	url = https://github.com/KernelSU-Next/KernelSU-Next
+	url = https://github.com/bemerguy/KernelSU-Next
+	branch = legacy-3.4
