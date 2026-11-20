@@ -47,6 +47,7 @@ struct event_data {
 	struct perf_event *pevent;
 	unsigned long prev_count;
 	unsigned long last_delta;
+	bool read_failed;
 };
 
 struct cpu_data {
@@ -156,24 +157,86 @@ struct memlat_mon_spec {
 static struct workqueue_struct *memlat_wq;
 
 #define MAX_COUNT_LIM 0xFFFFFFFFFFFFFFFF
+static inline void store_event_count(struct event_data *event, u64 total)
+{
+	event->last_delta = total - event->prev_count;
+	event->prev_count = total;
+}
+
 static inline void read_event(struct event_data *event)
 {
-	unsigned long ev_count = 0;
-	u64 total, enabled, running;
+	u64 enabled, running;
 
 	if (!event->pevent)
 		return;
 
-	total = perf_event_read_value(event->pevent, &enabled, &running);
-	ev_count = total - event->prev_count;
-	event->prev_count = total;
-	event->last_delta = ev_count;
+	store_event_count(event,
+		perf_event_read_value(event->pevent, &enabled, &running));
+}
+
+/* Runs on the CPU that owns the event, with IRQs disabled. */
+static inline void read_event_local(struct event_data *event)
+{
+	u64 total;
+
+	if (!event->pevent)
+		return;
+
+	event->read_failed = perf_event_read_local(event->pevent, &total,
+						   NULL, NULL);
+	if (!event->read_failed)
+		store_event_count(event, total);
+}
+
+/*
+ * Apply @fn to every event that @cpu_grp reads from @cpu: the common
+ * events and the miss/wb/access events of each active mon covering @cpu.
+ */
+static void for_each_cpu_event(struct memlat_cpu_grp *cpu_grp,
+			       unsigned int cpu,
+			       void (*fn)(struct event_data *event))
+{
+	struct event_data *common_evs = to_common_evs(cpu_grp, cpu);
+	struct memlat_mon *mon;
+	unsigned int i;
+
+	for (i = 0; i < NUM_COMMON_EVS; i++)
+		fn(&common_evs[i]);
+
+	for (i = 0; i < cpu_grp->num_mons; i++) {
+		unsigned int mon_idx;
+
+		mon = &cpu_grp->mons[i];
+		if (!mon->is_active || !mon->miss_ev ||
+		    !cpumask_test_cpu(cpu, &mon->cpus))
+			continue;
+
+		mon_idx = cpu - cpumask_first(&mon->cpus);
+		fn(&mon->miss_ev[mon_idx]);
+
+		if (mon->wb_ev_id && mon->access_ev_id) {
+			fn(&mon->wb_ev[mon_idx]);
+			fn(&mon->access_ev[mon_idx]);
+		}
+	}
+}
+
+static void read_cpu_events_local(void *info)
+{
+	for_each_cpu_event(info, smp_processor_id(), read_event_local);
+}
+
+static void read_event_if_failed(struct event_data *event)
+{
+	if (event->read_failed) {
+		event->read_failed = false;
+		read_event(event);
+	}
 }
 
 static void update_counts(struct memlat_cpu_grp *cpu_grp)
 {
-	unsigned int cpu, i;
-	struct memlat_mon *mon;
+	unsigned int cpu;
 	ktime_t now = ktime_get();
 	unsigned long delta = ktime_us_delta(now, cpu_grp->last_update_ts);
 
@@ -184,8 +247,17 @@ static void update_counts(struct memlat_cpu_grp *cpu_grp)
 		struct cpu_data *cpu_data = to_cpu_data(cpu_grp, cpu);
 		struct event_data *common_evs = cpu_data->common_evs;
 
-		for (i = 0; i < NUM_COMMON_EVS; i++)
-			read_event(&common_evs[i]);
+		/*
+		 * Read all events of a busy CPU with a single IPI instead of
+		 * one IPI per event. Idle CPUs keep the per-event path, which
+		 * returns the cached count without an IPI.
+		 */
+		if (idle_cpu(cpu) ||
+		    smp_call_function_single(cpu, read_cpu_events_local,
+					     cpu_grp, 1))
+			for_each_cpu_event(cpu_grp, cpu, read_event);
+		else
+			for_each_cpu_event(cpu_grp, cpu, read_event_if_failed);
 
 		if (!common_evs[STALL_IDX].pevent)
 			common_evs[STALL_IDX].last_delta =
@@ -195,24 +267,6 @@ static void update_counts(struct memlat_cpu_grp *cpu_grp)
 		cpu_data->stall_pct = mult_frac(100,
 				common_evs[STALL_IDX].last_delta,
 				common_evs[CYC_IDX].last_delta);
-	}
-
-	for (i = 0; i < cpu_grp->num_mons; i++) {
-		mon = &cpu_grp->mons[i];
-
-		if (!mon->is_active || !mon->miss_ev)
-			continue;
-
-		for_each_cpu(cpu, &mon->cpus) {
-			unsigned int mon_idx =
-				cpu - cpumask_first(&mon->cpus);
-			read_event(&mon->miss_ev[mon_idx]);
-
-			if (mon->wb_ev_id && mon->access_ev_id) {
-				read_event(&mon->wb_ev[mon_idx]);
-				read_event(&mon->access_ev[mon_idx]);
-			}
-		}
 	}
 }
 
