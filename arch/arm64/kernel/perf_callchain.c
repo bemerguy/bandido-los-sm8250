@@ -147,8 +147,8 @@ void perf_callchain_user(struct perf_callchain_entry_ctx *entry,
 static int callchain_trace(struct stackframe *frame, void *data)
 {
 	struct perf_callchain_entry_ctx *entry = data;
-	perf_callchain_store(entry, frame->pc);
-	return 0;
+
+	return perf_callchain_store(entry, frame->pc);
 }
 
 void perf_callchain_kernel(struct perf_callchain_entry_ctx *entry,
