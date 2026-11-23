@@ -8,6 +8,9 @@
 # in the COPYING file in the root directory of this source tree).
 # You may select, at your option, one of the above-listed licenses.
 # ################################################################
+# zram hot path: larger inline/unroll budget only here (kbench V9: decompress -12%)
+ccflags-y += -mllvm -inline-threshold=150 -mllvm -unroll-threshold=100
+
 obj-$(CONFIG_ZSTD_COMPRESS) += zstd_compress.o
 obj-$(CONFIG_ZSTD_DECOMPRESS) += zstd_decompress.o
 obj-$(CONFIG_ZSTD_COMMON) += zstd_common.o
