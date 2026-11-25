@@ -32,11 +32,6 @@
 
 DEFINE_PER_CPU_SHARED_ALIGNED(struct rq, runqueues);
 
-#ifdef CONFIG_BANDIDO_UI_BOOST
-/* Read by every CPU on each freq update: keep it off shared hot lines */
-u64 bandido_ui_seen_ns __cacheline_aligned_in_smp;
-#endif
-
 
 /*
  * Number of tasks to iterate in a single balance run.
