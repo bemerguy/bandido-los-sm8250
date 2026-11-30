@@ -668,36 +668,8 @@ static void schedtune_attach(struct cgroup_taskset *tset)
 
 	colocate = st->colocate;
 
-	cgroup_taskset_for_each(task, css, tset) {
+	cgroup_taskset_for_each(task, css, tset)
 		sync_cgroup_colocation(task, colocate);
-		if (task->pid == task->tgid) {
-			struct mm_struct *mm;
-			bool acquired = false, lost = false;
-
-			task_lock(task);
-			mm = task->mm;
-			if (mm) {
-				bool old_val = mm->fg_protect;
-				bool new_val = colocate && __kuid_val(task_uid(task)) >= 10000;
-
-				if (old_val != new_val) {
-					WRITE_ONCE(mm->fg_protect, new_val);
-					if (new_val)
-						acquired = true;
-					else
-						lost = true;
-				}
-			}
-			task_unlock(task);
-
-			if (acquired)
-				pr_err("fg_protect (stune): task %s [%d, uid %u] ACQUIRED fg_protect\n",
-				       task->comm, task->pid, __kuid_val(task_uid(task)));
-			else if (lost)
-				pr_err("fg_protect (stune): task %s [%d, uid %u] LOST fg_protect\n",
-				       task->comm, task->pid, __kuid_val(task_uid(task)));
-		}
-	}
 #endif
 
 	cgroup_taskset_for_each(task, css, tset) {

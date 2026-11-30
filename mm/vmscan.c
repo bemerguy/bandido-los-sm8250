@@ -1076,8 +1076,6 @@ enum page_references {
 	PAGEREF_ACTIVATE,
 };
 
-extern bool lcd_is_on;
-
 static enum page_references page_check_references(struct page *page,
 						  struct scan_control *sc)
 {
@@ -1094,12 +1092,6 @@ static enum page_references page_check_references(struct page *page,
 	 */
 	if (vm_flags & VM_LOCKED)
 		return PAGEREF_RECLAIM;
-
-	if ((vm_flags & VM_FG_PROTECT) && lcd_is_on &&
-	    sc->priority == DEF_PRIORITY &&
-	    global_node_page_state(NR_FILE_PAGES) -
-	    global_node_page_state(NR_SHMEM) > (64UL << (20 - PAGE_SHIFT)))
-		return PAGEREF_ACTIVATE;
 
 	if (referenced_ptes == -1)
 		return PAGEREF_KEEP;
