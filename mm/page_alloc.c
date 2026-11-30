@@ -4385,8 +4385,14 @@ gfp_to_alloc_flags(gfp_t gfp_mask)
 		 * comment for __cpuset_node_allowed().
 		 */
 		alloc_flags &= ~ALLOC_CPUSET;
-	} else if (unlikely(rt_task(current)) && !in_interrupt())
+	} else if (unlikely(rt_task(current) || current->is_ui) &&
+		   !in_interrupt()) {
+		/*
+		 * UI render threads (RenderThread, surfaceflinger...) may dip
+		 * below the min watermark like RT tasks before direct reclaim.
+		 */
 		alloc_flags |= ALLOC_HARDER;
+	}
 
 	if (gfp_mask & __GFP_KSWAPD_RECLAIM)
 		alloc_flags |= ALLOC_KSWAPD;
