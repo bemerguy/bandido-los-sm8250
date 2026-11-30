@@ -120,3 +120,11 @@
 &camera_mem {
 	rbin_size = <0x1F400000>;
 };
+
+/*
+ * Enable UFS HPB (the KLUDG4UHDB part supports HPB 2.3; kona-sec-common
+ * disables it). Speeds up random reads of dex/so/apk/db (fs/hpb_supp.c).
+ */
+&ufshc_mem {
+	hpb-enable = <1>;
+};
