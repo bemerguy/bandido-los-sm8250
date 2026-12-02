@@ -2383,12 +2383,15 @@ static int ufshpb_load_region(struct ufshpb_lu *hpb, struct ufshpb_region *rgn)
 				ret = ufshpb_prepare_unset_rt_req(hpb, victim_rgn);
 				spin_lock_irqsave(&hpb->hpb_lock, flags);
 				if (ret) {
-					if (ret == -ENOMEM)
-						ERR_MSG("skip issue unset_rt. [%d] err %d",
-							rgn->rgn_idx, ret);
-					else
+					if (ret == -ENOMEM) {
+#if defined(CONFIG_HPB_DEBUG)
+						HPB_DEBUG(hpb, "skip issue unset_rt. [%d] err %d",
+							  rgn->rgn_idx, ret);
+#endif
+					} else {
 						ERR_MSG("issue unset_rt failed. [%d] err %d",
 							rgn->rgn_idx, ret);
+					}
 					goto out;
 				}
 			}
@@ -3364,7 +3367,7 @@ static void ufshpb_find_lu_qd(struct ufshpb_lu *hpb)
 
 	hpb->throttle_map_req = hpb->qd / 8;
 	hpb->throttle_pre_req = hpb->qd / 2;
-	hpb->throttle_rt_req = hpb->qd / 8;
+	hpb->throttle_rt_req = hpb->qd / 4;
 	hpb->num_inflight_map_req = 0;
 	hpb->num_inflight_pre_req = 0;
 	hpb->num_inflight_rt_req = 0;
