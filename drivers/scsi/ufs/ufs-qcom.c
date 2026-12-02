@@ -1296,8 +1296,9 @@ static void ufs_qcom_dev_ref_clk_ctrl(struct ufs_qcom_host *host, bool enable)
 		 * sure that device ref_clk is active for a given time after
 		 * enter hibern8
 		 */
-		if (!enable)
-			udelay(host->hba->dev_ref_clk_gating_wait);
+		if (!enable && host->hba->dev_ref_clk_gating_wait)
+			usleep_range(host->hba->dev_ref_clk_gating_wait,
+				     host->hba->dev_ref_clk_gating_wait + 10);
 
 		writel_relaxed(temp, host->dev_ref_clk_ctrl_mmio);
 
