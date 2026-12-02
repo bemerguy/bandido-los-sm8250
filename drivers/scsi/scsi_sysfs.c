@@ -265,6 +265,18 @@ show_shost_supported_mode(struct device *dev, struct device_attribute *attr,
 
 static DEVICE_ATTR(supported_mode, S_IRUGO, show_shost_supported_mode, NULL);
 
+#ifdef CONFIG_SCSI_UFSHCD
+/* Stub for Samsung OneUI argosd which crashes if transferred_cnt is missing */
+static ssize_t show_shost_transferred_cnt(struct device *dev,
+					  struct device_attribute *attr,
+					  char *buf)
+{
+	return sprintf(buf, "0\n");
+}
+
+static DEVICE_ATTR(transferred_cnt, S_IRUGO, show_shost_transferred_cnt, NULL);
+#endif
+
 static ssize_t
 show_shost_active_mode(struct device *dev,
 		       struct device_attribute *attr, char *buf)
@@ -399,6 +411,9 @@ static struct attribute *scsi_sysfs_shost_attrs[] = {
 	&dev_attr_scan.attr,
 	&dev_attr_hstate.attr,
 	&dev_attr_supported_mode.attr,
+#ifdef CONFIG_SCSI_UFSHCD
+	&dev_attr_transferred_cnt.attr,
+#endif
 	&dev_attr_active_mode.attr,
 	&dev_attr_prot_capabilities.attr,
 	&dev_attr_prot_guard_type.attr,
