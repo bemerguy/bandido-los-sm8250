@@ -513,6 +513,7 @@ struct ufs_clk_gating {
 	bool gate_wk_in_process;
 	int active_reqs;
 	struct workqueue_struct *clk_gating_workq;
+	spinlock_t lock;
 };
 
 struct ufs_saved_pwr_info {
@@ -579,7 +580,7 @@ struct ufs_hibern8_on_idle {
 struct ufs_clk_scaling {
 	int active_reqs;
 	unsigned long tot_busy_t;
-	unsigned long window_start_t;
+	ktime_t window_start_t;
 	ktime_t busy_start_t;
 	struct device_attribute enable_attr;
 	struct ufs_saved_pwr_info saved_pwr_info;
@@ -587,6 +588,7 @@ struct ufs_clk_scaling {
 	struct work_struct suspend_work;
 	struct work_struct resume_work;
 	struct devfreq_dev_profile profile;
+	spinlock_t lock;
 	bool is_allowed;
 	bool is_busy_started;
 	bool is_suspended;
@@ -1004,6 +1006,7 @@ struct ufs_hba {
 
 	unsigned long outstanding_tasks;
 	unsigned long outstanding_reqs;
+	spinlock_t outstanding_lock;
 
 	u32 capabilities;
 	int nutrs;

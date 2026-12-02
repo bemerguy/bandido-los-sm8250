@@ -1804,7 +1804,11 @@ static inline void ufshcd_utmrl_clear(struct ufs_hba *hba, u32 pos)
  */
 static inline void ufshcd_outstanding_req_clear(struct ufs_hba *hba, int tag)
 {
+	unsigned long flags;
+
+	spin_lock_irqsave(&hba->outstanding_lock, flags);
 	__clear_bit(tag, &hba->outstanding_reqs);
+	spin_unlock_irqrestore(&hba->outstanding_lock, flags);
 }
 
 /**
@@ -2398,13 +2402,13 @@ static void ufshcd_clk_scaling_suspend_work(struct work_struct *work)
 					   clk_scaling.suspend_work);
 	unsigned long irq_flags;
 
-	spin_lock_irqsave(hba->host->host_lock, irq_flags);
+	spin_lock_irqsave(&hba->clk_scaling.lock, irq_flags);
 	if (hba->clk_scaling.active_reqs || hba->clk_scaling.is_suspended) {
-		spin_unlock_irqrestore(hba->host->host_lock, irq_flags);
+		spin_unlock_irqrestore(&hba->clk_scaling.lock, irq_flags);
 		return;
 	}
 	hba->clk_scaling.is_suspended = true;
-	spin_unlock_irqrestore(hba->host->host_lock, irq_flags);
+	spin_unlock_irqrestore(&hba->clk_scaling.lock, irq_flags);
 
 	__ufshcd_suspend_clkscaling(hba);
 }
@@ -2415,13 +2419,13 @@ static void ufshcd_clk_scaling_resume_work(struct work_struct *work)
 					   clk_scaling.resume_work);
 	unsigned long irq_flags;
 
-	spin_lock_irqsave(hba->host->host_lock, irq_flags);
+	spin_lock_irqsave(&hba->clk_scaling.lock, irq_flags);
 	if (!hba->clk_scaling.is_suspended) {
-		spin_unlock_irqrestore(hba->host->host_lock, irq_flags);
+		spin_unlock_irqrestore(&hba->clk_scaling.lock, irq_flags);
 		return;
 	}
 	hba->clk_scaling.is_suspended = false;
-	spin_unlock_irqrestore(hba->host->host_lock, irq_flags);
+	spin_unlock_irqrestore(&hba->clk_scaling.lock, irq_flags);
 
 	devfreq_resume_device(hba->devfreq);
 }
@@ -2441,9 +2445,9 @@ static int ufshcd_devfreq_target(struct device *dev,
 	if (!ufshcd_is_clkscaling_supported(hba))
 		return -EINVAL;
 
-	spin_lock_irqsave(hba->host->host_lock, irq_flags);
+	spin_lock_irqsave(&hba->clk_scaling.lock, irq_flags);
 	if (ufshcd_eh_in_progress(hba)) {
-		spin_unlock_irqrestore(hba->host->host_lock, irq_flags);
+		spin_unlock_irqrestore(&hba->clk_scaling.lock, irq_flags);
 		return 0;
 	}
 
@@ -2451,18 +2455,18 @@ static int ufshcd_devfreq_target(struct device *dev,
 		sched_clk_scaling_suspend_work = true;
 
 	if (list_empty(clk_list)) {
-		spin_unlock_irqrestore(hba->host->host_lock, irq_flags);
+		spin_unlock_irqrestore(&hba->clk_scaling.lock, irq_flags);
 		goto out;
 	}
 
 	clki = list_first_entry(&hba->clk_list_head, struct ufs_clk_info, list);
 	scale_up = (*freq == clki->max_freq) ? true : false;
 	if (!ufshcd_is_devfreq_scaling_required(hba, scale_up)) {
-		spin_unlock_irqrestore(hba->host->host_lock, irq_flags);
+		spin_unlock_irqrestore(&hba->clk_scaling.lock, irq_flags);
 		ret = 0;
 		goto out; /* no state change required */
 	}
-	spin_unlock_irqrestore(hba->host->host_lock, irq_flags);
+	spin_unlock_irqrestore(&hba->clk_scaling.lock, irq_flags);
 
 	pm_runtime_get_noresume(hba->dev);
 	if (!pm_runtime_active(hba->dev)) {
@@ -2503,29 +2507,45 @@ static int ufshcd_devfreq_get_dev_status(struct device *dev,
 
 	memset(stat, 0, sizeof(*stat));
 
-	spin_lock_irqsave(hba->host->host_lock, flags);
+	spin_lock_irqsave(&scaling->lock, flags);
 	if (!scaling->window_start_t)
 		goto start_window;
 
-	if (scaling->is_busy_started)
-		scaling->tot_busy_t += ktime_to_us(ktime_sub(ktime_get(),
-					scaling->busy_start_t));
+	{
+		ktime_t curr_t = ktime_get();
 
-	stat->total_time = jiffies_to_usecs((long)jiffies -
-				(long)scaling->window_start_t);
-	stat->busy_time = scaling->tot_busy_t;
+		if (scaling->is_busy_started)
+			scaling->tot_busy_t += ktime_us_delta(curr_t,
+						scaling->busy_start_t);
+
+		stat->total_time = ktime_us_delta(curr_t,
+						  scaling->window_start_t);
+		stat->busy_time = scaling->tot_busy_t;
+		scaling->window_start_t = curr_t;
+		scaling->tot_busy_t = 0;
+
+		if (hba->outstanding_reqs) {
+			scaling->busy_start_t = curr_t;
+			scaling->is_busy_started = true;
+		} else {
+			scaling->busy_start_t = 0;
+			scaling->is_busy_started = false;
+		}
+		spin_unlock_irqrestore(&scaling->lock, flags);
+		return 0;
+	}
 start_window:
-	scaling->window_start_t = jiffies;
+	scaling->window_start_t = ktime_get();
 	scaling->tot_busy_t = 0;
 
 	if (hba->outstanding_reqs) {
-		scaling->busy_start_t = ktime_get();
+		scaling->busy_start_t = scaling->window_start_t;
 		scaling->is_busy_started = true;
 	} else {
 		scaling->busy_start_t = 0;
 		scaling->is_busy_started = false;
 	}
-	spin_unlock_irqrestore(hba->host->host_lock, flags);
+	spin_unlock_irqrestore(&scaling->lock, flags);
 	return 0;
 }
 
@@ -2588,9 +2608,9 @@ static void __ufshcd_suspend_clkscaling(struct ufs_hba *hba)
 	unsigned long flags;
 
 	devfreq_suspend_device(hba->devfreq);
-	spin_lock_irqsave(hba->host->host_lock, flags);
+	spin_lock_irqsave(&hba->clk_scaling.lock, flags);
 	hba->clk_scaling.window_start_t = 0;
-	spin_unlock_irqrestore(hba->host->host_lock, flags);
+	spin_unlock_irqrestore(&hba->clk_scaling.lock, flags);
 }
 
 static void ufshcd_suspend_clkscaling(struct ufs_hba *hba)
@@ -2601,12 +2621,12 @@ static void ufshcd_suspend_clkscaling(struct ufs_hba *hba)
 	if (!ufshcd_is_clkscaling_supported(hba))
 		return;
 
-	spin_lock_irqsave(hba->host->host_lock, flags);
+	spin_lock_irqsave(&hba->clk_scaling.lock, flags);
 	if (!hba->clk_scaling.is_suspended) {
 		suspend = true;
 		hba->clk_scaling.is_suspended = true;
 	}
-	spin_unlock_irqrestore(hba->host->host_lock, flags);
+	spin_unlock_irqrestore(&hba->clk_scaling.lock, flags);
 
 	if (suspend)
 		__ufshcd_suspend_clkscaling(hba);
@@ -2620,12 +2640,12 @@ static void ufshcd_resume_clkscaling(struct ufs_hba *hba)
 	if (!ufshcd_is_clkscaling_supported(hba))
 		return;
 
-	spin_lock_irqsave(hba->host->host_lock, flags);
+	spin_lock_irqsave(&hba->clk_scaling.lock, flags);
 	if (hba->clk_scaling.is_suspended) {
 		resume = true;
 		hba->clk_scaling.is_suspended = false;
 	}
-	spin_unlock_irqrestore(hba->host->host_lock, flags);
+	spin_unlock_irqrestore(&hba->clk_scaling.lock, flags);
 
 	if (resume)
 		devfreq_resume_device(hba->devfreq);
@@ -2697,13 +2717,13 @@ static void ufshcd_ungate_work(struct work_struct *work)
 
 	ufshcd_cancel_gate_work(hba);
 
-	spin_lock_irqsave(hba->host->host_lock, flags);
+	spin_lock_irqsave(&hba->clk_gating.lock, flags);
 	if (hba->clk_gating.state == CLKS_ON) {
-		spin_unlock_irqrestore(hba->host->host_lock, flags);
+		spin_unlock_irqrestore(&hba->clk_gating.lock, flags);
 		goto unblock_reqs;
 	}
 
-	spin_unlock_irqrestore(hba->host->host_lock, flags);
+	spin_unlock_irqrestore(&hba->clk_gating.lock, flags);
 	ufshcd_hba_vreg_set_hpm(hba);
 	ufshcd_enable_clocks(hba);
 
@@ -2739,11 +2759,11 @@ int ufshcd_hold(struct ufs_hba *hba, bool async)
 
 	if (!ufshcd_is_clkgating_allowed(hba))
 		goto out;
-	spin_lock_irqsave(hba->host->host_lock, flags);
+	spin_lock_irqsave(&hba->clk_gating.lock, flags);
 	hba->clk_gating.active_reqs++;
 
 	if (ufshcd_eh_in_progress(hba)) {
-		spin_unlock_irqrestore(hba->host->host_lock, flags);
+		spin_unlock_irqrestore(&hba->clk_gating.lock, flags);
 		return 0;
 	}
 
@@ -2766,11 +2786,11 @@ start:
 				break;
 			}
 
-			spin_unlock_irqrestore(hba->host->host_lock, flags);
+			spin_unlock_irqrestore(&hba->clk_gating.lock, flags);
 			flush_result = flush_work(&hba->clk_gating.ungate_work);
 			if (hba->clk_gating.is_suspended && !flush_result)
 				goto out;
-			spin_lock_irqsave(hba->host->host_lock, flags);
+			spin_lock_irqsave(&hba->clk_gating.lock, flags);
 			if (hba->ufshcd_state == UFSHCD_STATE_OPERATIONAL)
 				goto start;
 		}
@@ -2811,19 +2831,22 @@ start:
 			break;
 		}
 
-		spin_unlock_irqrestore(hba->host->host_lock, flags);
+		spin_unlock_irqrestore(&hba->clk_gating.lock, flags);
 		flush_work(&hba->clk_gating.ungate_work);
 		/* Make sure state is CLKS_ON before returning */
-		spin_lock_irqsave(hba->host->host_lock, flags);
+		spin_lock_irqsave(&hba->clk_gating.lock, flags);
 		goto start;
 	default:
 		dev_err(hba->dev, "%s: clk gating is in invalid state %d\n",
 				__func__, hba->clk_gating.state);
 		break;
 	}
-	spin_unlock_irqrestore(hba->host->host_lock, flags);
+	spin_unlock_irqrestore(&hba->clk_gating.lock, flags);
 out:
-	hba->ufs_stats.clk_hold.ts = ktime_get();
+#ifdef CONFIG_DEBUG_FS
+	if (unlikely(hba->ufs_stats.enabled))
+		hba->ufs_stats.clk_hold.ts = ktime_get();
+#endif
 	return rc;
 }
 EXPORT_SYMBOL_GPL(ufshcd_hold);
@@ -2835,7 +2858,7 @@ static void ufshcd_gate_work(struct work_struct *work)
 	unsigned long flags;
 
 	hba->clk_gating.gate_wk_in_process = true;
-	spin_lock_irqsave(hba->host->host_lock, flags);
+	spin_lock_irqsave(&hba->clk_gating.lock, flags);
 
 	if (hba->clk_gating.state == CLKS_OFF)
 		goto rel_lock;
@@ -2859,7 +2882,7 @@ static void ufshcd_gate_work(struct work_struct *work)
 		|| hba->active_uic_cmd || hba->uic_async_done)
 		goto rel_lock;
 
-	spin_unlock_irqrestore(hba->host->host_lock, flags);
+	spin_unlock_irqrestore(&hba->clk_gating.lock, flags);
 
 	if (ufshcd_is_hibern8_on_idle_allowed(hba) &&
 	    hba->hibern8_on_idle.is_enabled)
@@ -2903,20 +2926,20 @@ static void ufshcd_gate_work(struct work_struct *work)
 	 * prevent from doing cancel work multiple times when there are
 	 * new requests arriving before the current cancel work is done.
 	 */
-	spin_lock_irqsave(hba->host->host_lock, flags);
+	spin_lock_irqsave(&hba->clk_gating.lock, flags);
 	if (hba->clk_gating.state == REQ_CLKS_OFF) {
 		hba->clk_gating.state = CLKS_OFF;
 		trace_ufshcd_clk_gating(dev_name(hba->dev),
 					hba->clk_gating.state);
 	}
 rel_lock:
-	spin_unlock_irqrestore(hba->host->host_lock, flags);
+	spin_unlock_irqrestore(&hba->clk_gating.lock, flags);
 out:
 	hba->clk_gating.gate_wk_in_process = false;
 	return;
 }
 
-/* host lock must be held before calling this variant */
+/* clk_gating.lock must be held before calling this variant */
 static void __ufshcd_release(struct ufs_hba *hba, bool no_sched)
 {
 	if (!ufshcd_is_clkgating_allowed(hba))
@@ -2933,7 +2956,10 @@ static void __ufshcd_release(struct ufs_hba *hba, bool no_sched)
 
 	hba->clk_gating.state = REQ_CLKS_OFF;
 	trace_ufshcd_clk_gating(dev_name(hba->dev), hba->clk_gating.state);
-	hba->ufs_stats.clk_rel.ts = ktime_get();
+#ifdef CONFIG_DEBUG_FS
+	if (unlikely(hba->ufs_stats.enabled))
+		hba->ufs_stats.clk_rel.ts = ktime_get();
+#endif
 
 	hrtimer_start(&hba->clk_gating.gate_hrtimer,
 			ms_to_ktime(hba->clk_gating.delay_ms),
@@ -2944,9 +2970,9 @@ void ufshcd_release(struct ufs_hba *hba, bool no_sched)
 {
 	unsigned long flags;
 
-	spin_lock_irqsave(hba->host->host_lock, flags);
+	spin_lock_irqsave(&hba->clk_gating.lock, flags);
 	__ufshcd_release(hba, no_sched);
-	spin_unlock_irqrestore(hba->host->host_lock, flags);
+	spin_unlock_irqrestore(&hba->clk_gating.lock, flags);
 }
 EXPORT_SYMBOL_GPL(ufshcd_release);
 
@@ -3050,7 +3076,7 @@ static ssize_t ufshcd_clkgate_enable_store(struct device *dev,
 
 	value = !!value;
 
-	spin_lock_irqsave(hba->host->host_lock, flags);
+	spin_lock_irqsave(&hba->clk_gating.lock, flags);
 	if (value == hba->clk_gating.is_enabled)
 		goto out;
 
@@ -3061,7 +3087,7 @@ static ssize_t ufshcd_clkgate_enable_store(struct device *dev,
 
 	hba->clk_gating.is_enabled = value;
 out:
-	spin_unlock_irqrestore(hba->host->host_lock, flags);
+	spin_unlock_irqrestore(&hba->clk_gating.lock, flags);
 	return count;
 }
 
@@ -3080,6 +3106,8 @@ static enum hrtimer_restart ufshcd_clkgate_hrtimer_handler(
 static void ufshcd_init_clk_scaling(struct ufs_hba *hba)
 {
 	char wq_name[sizeof("ufs_clkscaling_00")];
+
+	spin_lock_init(&hba->clk_scaling.lock);
 
 	if (!ufshcd_is_clkscaling_supported(hba))
 		return;
@@ -3110,6 +3138,7 @@ static void ufshcd_init_clk_gating(struct ufs_hba *hba)
 	struct ufs_clk_gating *gating = &hba->clk_gating;
 	char wq_name[sizeof("ufs_clk_gating_00")];
 
+	spin_lock_init(&gating->lock);
 	hba->clk_gating.state = CLKS_ON;
 
 	if (!ufshcd_is_clkgating_allowed(hba))
@@ -3570,49 +3599,60 @@ static void ufshcd_release_all(struct ufs_hba *hba)
 	ufshcd_release(hba, false);
 }
 
-/* Must be called with host lock acquired */
 static void ufshcd_clk_scaling_start_busy(struct ufs_hba *hba)
 {
 	bool queue_resume_work = false;
+	unsigned long flags;
+	ktime_t curr_t;
 
 	if (!ufshcd_is_clkscaling_supported(hba))
 		return;
 
+	spin_lock_irqsave(&hba->clk_scaling.lock, flags);
 	if (!hba->clk_scaling.active_reqs++)
 		queue_resume_work = true;
 
-	if (!hba->clk_scaling.is_allowed || hba->pm_op_in_progress)
+	if (!hba->clk_scaling.is_allowed || hba->pm_op_in_progress) {
+		spin_unlock_irqrestore(&hba->clk_scaling.lock, flags);
 		return;
+	}
 
 	if (queue_resume_work)
 		queue_work(hba->clk_scaling.workq,
 			   &hba->clk_scaling.resume_work);
 
-	if (!hba->clk_scaling.window_start_t) {
-		hba->clk_scaling.window_start_t = jiffies;
-		hba->clk_scaling.tot_busy_t = 0;
-		hba->clk_scaling.is_busy_started = false;
+	if (!hba->clk_scaling.window_start_t || !hba->clk_scaling.is_busy_started) {
+		curr_t = ktime_get();
+		if (!hba->clk_scaling.window_start_t) {
+			hba->clk_scaling.window_start_t = curr_t;
+			hba->clk_scaling.tot_busy_t = 0;
+			hba->clk_scaling.is_busy_started = false;
+		}
+		if (!hba->clk_scaling.is_busy_started) {
+			hba->clk_scaling.busy_start_t = curr_t;
+			hba->clk_scaling.is_busy_started = true;
+		}
 	}
-
-	if (!hba->clk_scaling.is_busy_started) {
-		hba->clk_scaling.busy_start_t = ktime_get();
-		hba->clk_scaling.is_busy_started = true;
-	}
+	spin_unlock_irqrestore(&hba->clk_scaling.lock, flags);
 }
 
-static void ufshcd_clk_scaling_update_busy(struct ufs_hba *hba)
+static void ufshcd_clk_scaling_update_busy(struct ufs_hba *hba, int nr_completed)
 {
 	struct ufs_clk_scaling *scaling = &hba->clk_scaling;
+	unsigned long flags;
 
 	if (!ufshcd_is_clkscaling_supported(hba))
 		return;
 
+	spin_lock_irqsave(&scaling->lock, flags);
+	scaling->active_reqs -= nr_completed;
 	if (!hba->outstanding_reqs && scaling->is_busy_started) {
-		scaling->tot_busy_t += ktime_to_us(ktime_sub(ktime_get(),
-					scaling->busy_start_t));
+		scaling->tot_busy_t += ktime_us_delta(ktime_get(),
+					scaling->busy_start_t);
 		scaling->busy_start_t = 0;
 		scaling->is_busy_started = false;
 	}
+	spin_unlock_irqrestore(&scaling->lock, flags);
 }
 /**
  * ufshcd_send_command - Send SCSI or device management commands
@@ -3620,19 +3660,24 @@ static void ufshcd_clk_scaling_update_busy(struct ufs_hba *hba)
  * @task_tag: Task tag of the command
  */
 static inline
-int ufshcd_send_command(struct ufs_hba *hba, unsigned int task_tag)
+void ufshcd_send_command(struct ufs_hba *hba, unsigned int task_tag)
 {
-	hba->lrb[task_tag].issue_time_stamp = ktime_get();
-	hba->lrb[task_tag].compl_time_stamp = ktime_set(0, 0);
+	unsigned long flags;
+
+#ifdef CONFIG_DEBUG_FS
+	if (unlikely(hba->ufs_stats.enabled)) {
+		hba->lrb[task_tag].issue_time_stamp = ktime_get();
+		hba->lrb[task_tag].compl_time_stamp = ktime_set(0, 0);
+	}
+#endif
 	ufshcd_cond_add_cmd_trace(hba, task_tag,
 			hba->lrb[task_tag].cmd ? "scsi_send" : "dev_cmd_send");
 	ufshcd_clk_scaling_start_busy(hba);
+	spin_lock_irqsave(&hba->outstanding_lock, flags);
 	__set_bit(task_tag, &hba->outstanding_reqs);
 	ufshcd_writel(hba, 1 << task_tag, REG_UTP_TRANSFER_REQ_DOOR_BELL);
-	/* Make sure that doorbell is committed immediately */
-	wmb();
+	spin_unlock_irqrestore(&hba->outstanding_lock, flags);
 	ufshcd_update_tag_stats(hba, task_tag);
-	return 0;
 }
 
 /**
@@ -4336,7 +4381,6 @@ static int ufshcd_queuecommand(struct Scsi_Host *host, struct scsi_cmnd *cmd)
 {
 	struct ufshcd_lrb *lrbp;
 	struct ufs_hba *hba;
-	unsigned long flags;
 	int tag;
 	int err = 0;
 	bool has_read_lock = false;
@@ -4386,14 +4430,12 @@ static int ufshcd_queuecommand(struct Scsi_Host *host, struct scsi_cmnd *cmd)
 	 */
 	err = 0;
 
-	spin_lock_irqsave(hba->host->host_lock, flags);
-
 	/* if error handling is in progress, return host busy */
-	if (ufshcd_eh_in_progress(hba)) {
+	if (unlikely(ufshcd_eh_in_progress(hba))) {
 		err = SCSI_MLQUEUE_HOST_BUSY;
 		hba->ufs_stats.scsi_blk_reqs.ts = ktime_get();
 		hba->ufs_stats.scsi_blk_reqs.busy_ctx = EH_IN_PROGRESS;
-		goto out_unlock;
+		goto out;
 	}
 
 	switch (hba->ufshcd_state) {
@@ -4405,19 +4447,18 @@ static int ufshcd_queuecommand(struct Scsi_Host *host, struct scsi_cmnd *cmd)
 		hba->ufs_stats.scsi_blk_reqs.ts = ktime_get();
 		hba->ufs_stats.scsi_blk_reqs.busy_ctx =
 			UFS_RESET_OR_EH_SCHEDULED;
-		goto out_unlock;
+		goto out;
 	case UFSHCD_STATE_ERROR:
 		set_host_byte(cmd, DID_ERROR);
 		cmd->scsi_done(cmd);
-		goto out_unlock;
+		goto out;
 	default:
 		dev_WARN_ONCE(hba->dev, 1, "%s: invalid state %d\n",
 				__func__, hba->ufshcd_state);
 		set_host_byte(cmd, DID_BAD_TARGET);
 		cmd->scsi_done(cmd);
-		goto out_unlock;
+		goto out;
 	}
-	spin_unlock_irqrestore(hba->host->host_lock, flags);
 
 	hba->req_abort_count = 0;
 
@@ -4522,11 +4563,7 @@ send_orig_cmd:
 	}
 
 
-	/* Make sure descriptors are ready before ringing the doorbell */
-	wmb();
-
 	/* issue command to the controller */
-	spin_lock_irqsave(hba->host->host_lock, flags);
 #if defined(CONFIG_UFSFEATURE) && defined(CONFIG_UFSHPB)
 	if (!pre_req_err) {
 		ufshcd_vops_setup_xfer_req(hba, add_tag, (add_lrbp->cmd ? true : false));
@@ -4536,23 +4573,7 @@ send_orig_cmd:
 	}
 #endif
 	ufshcd_vops_setup_xfer_req(hba, tag, (lrbp->cmd ? true : false));
-
-	err = ufshcd_send_command(hba, tag);
-	if (err) {
-		spin_unlock_irqrestore(hba->host->host_lock, flags);
-		scsi_dma_unmap(lrbp->cmd);
-		lrbp->cmd = NULL;
-		clear_bit_unlock(tag, &hba->lrb_in_use);
-		ufshcd_release_all(hba);
-		ufshcd_vops_pm_qos_req_end(hba, cmd->request, true);
-		dev_err(hba->dev, "%s: failed sending command, %d\n",
-							__func__, err);
-		err = DID_ERROR;
-		goto out;
-	}
-
-out_unlock:
-	spin_unlock_irqrestore(hba->host->host_lock, flags);
+	ufshcd_send_command(hba, tag);
 out:
 #if defined(CONFIG_UFSFEATURE) && defined(CONFIG_UFSHPB)
 	if (!pre_req_err) {
@@ -4765,7 +4786,6 @@ static int ufshcd_exec_dev_cmd(struct ufs_hba *hba,
 	int err;
 	int tag;
 	struct completion wait;
-	unsigned long flags;
 
 	/*
 	 * Get free slot, sleep if slots are unavailable.
@@ -4784,17 +4804,8 @@ static int ufshcd_exec_dev_cmd(struct ufs_hba *hba,
 	hba->dev_cmd.complete = &wait;
 
 	ufshcd_add_query_upiu_trace(hba, tag, "query_send");
-	/* Make sure descriptors are ready before ringing the doorbell */
-	wmb();
-	spin_lock_irqsave(hba->host->host_lock, flags);
 	ufshcd_vops_setup_xfer_req(hba, tag, (lrbp->cmd ? true : false));
-	err = ufshcd_send_command(hba, tag);
-	spin_unlock_irqrestore(hba->host->host_lock, flags);
-	if (err) {
-		dev_err(hba->dev, "%s: failed sending command, %d\n",
-							__func__, err);
-		goto out_put_tag;
-	}
+	ufshcd_send_command(hba, tag);
 	err = ufshcd_wait_for_dev_cmd(hba, lrbp, timeout);
 
 	ufshcd_add_query_upiu_trace(hba, tag,
@@ -7588,7 +7599,9 @@ ufshcd_transfer_rsp_status(struct ufs_hba *hba, struct ufshcd_lrb *lrbp)
 static irqreturn_t ufshcd_uic_cmd_compl(struct ufs_hba *hba, u32 intr_status)
 {
 	irqreturn_t retval = IRQ_NONE;
+	unsigned long flags;
 
+	spin_lock_irqsave(hba->host->host_lock, flags);
 	if ((intr_status & UIC_COMMAND_COMPL) && hba->active_uic_cmd) {
 		hba->active_uic_cmd->argument2 |=
 			ufshcd_get_uic_cmd_result(hba);
@@ -7628,6 +7641,7 @@ static irqreturn_t ufshcd_uic_cmd_compl(struct ufs_hba *hba, u32 intr_status)
 			retval = IRQ_HANDLED;
 		}
 	}
+	spin_unlock_irqrestore(hba->host->host_lock, flags);
 	return retval;
 }
 
@@ -7643,6 +7657,7 @@ static void __ufshcd_transfer_req_compl(struct ufs_hba *hba,
 	struct scsi_cmnd *cmd;
 	int result;
 	int index;
+	int nr_completed = 0;
 #if defined(CONFIG_UFS_DATA_LOG)
 #if defined(CONFIG_UFS_DATA_LOG_MAGIC_CODE)
 	struct scatterlist *sg;
@@ -7712,8 +7727,12 @@ static void __ufshcd_transfer_req_compl(struct ufs_hba *hba,
 #endif
 
 			cmd->result = result;
-			lrbp->compl_time_stamp = ktime_get();
-			update_req_stats(hba, lrbp);
+#ifdef CONFIG_DEBUG_FS
+			if (unlikely(hba->ufs_stats.enabled)) {
+				lrbp->compl_time_stamp = ktime_get();
+				update_req_stats(hba, lrbp);
+			}
+#endif
 			ufshcd_complete_lrbp_crypto(hba, cmd, lrbp);
 			/* Mark completed command as NULL in LRB */
 			lrbp->cmd = NULL;
@@ -7730,39 +7749,38 @@ static void __ufshcd_transfer_req_compl(struct ufs_hba *hba,
 
 			clear_bit_unlock(index, &hba->lrb_in_use);
 			/*
-			 *__ufshcd_release and __ufshcd_hibern8_release is
+			 * ufshcd_release and ufshcd_hibern8_release are
 			 * called after clear_bit_unlock so that
-			 * these function can be called with updated state of
-			 * lrb_in_use flag so that for last transfer req
-			 * completion, gate and hibernate work function would
-			 * be called to gate the clock and put the link in
-			 * hibern8 state.
+			 * these functions see the updated state of
+			 * lrb_in_use flag for the last transfer req
+			 * completion.
 			 */
-			__ufshcd_release(hba, false);
-			__ufshcd_hibern8_release(hba, false);
+			ufshcd_release(hba, false);
+			if (ufshcd_is_hibern8_on_idle_allowed(hba))
+				ufshcd_hibern8_release(hba, false);
 
 			/* Do not touch lrbp after scsi done */
 			cmd->scsi_done(cmd);
 		} else if (lrbp->command_type == UTP_CMD_TYPE_DEV_MANAGE ||
 			lrbp->command_type == UTP_CMD_TYPE_UFS_STORAGE) {
-			lrbp->compl_time_stamp = ktime_get();
+#ifdef CONFIG_DEBUG_FS
+			if (unlikely(hba->ufs_stats.enabled))
+				lrbp->compl_time_stamp = ktime_get();
+#endif
 			if (hba->dev_cmd.complete) {
 				ufshcd_cond_add_cmd_trace(hba, index,
 						"dev_cmd_cmpl");
 				complete(hba->dev_cmd.complete);
 			}
 		}
-		if (ufshcd_is_clkscaling_supported(hba))
-			hba->clk_scaling.active_reqs--;
+		nr_completed++;
 	}
 
-	/* clear corresponding bits of completed commands */
-	hba->outstanding_reqs ^= completed_reqs;
-
-	ufshcd_clk_scaling_update_busy(hba);
+	ufshcd_clk_scaling_update_busy(hba, nr_completed);
 
 	/* we might have free'd some tags above */
-	wake_up(&hba->dev_cmd.tag_wq);
+	if (wq_has_sleeper(&hba->dev_cmd.tag_wq))
+		wake_up(&hba->dev_cmd.tag_wq);
 }
 
 /**
@@ -7827,8 +7845,13 @@ void ufshcd_abort_outstanding_transfer_requests(struct ufs_hba *hba, int result)
 				complete(hba->dev_cmd.complete);
 			}
 		}
-		if (ufshcd_is_clkscaling_supported(hba))
+		if (ufshcd_is_clkscaling_supported(hba)) {
+			unsigned long flags;
+
+			spin_lock_irqsave(&hba->clk_scaling.lock, flags);
 			hba->clk_scaling.active_reqs--;
+			spin_unlock_irqrestore(&hba->clk_scaling.lock, flags);
+		}
 	}
 }
 
@@ -7843,8 +7866,10 @@ void ufshcd_abort_outstanding_transfer_requests(struct ufs_hba *hba, int result)
 static irqreturn_t ufshcd_transfer_req_compl(struct ufs_hba *hba)
 {
 	unsigned long completed_reqs;
+	unsigned long flags;
 	u32 tr_doorbell;
 
+	spin_lock_irqsave(&hba->outstanding_lock, flags);
 	/* Resetting interrupt aggregation counters first and reading the
 	 * DOOR_BELL afterward allows us to handle all the completed requests.
 	 * In order to prevent other interrupts starvation the DB is read once
@@ -7857,7 +7882,9 @@ static irqreturn_t ufshcd_transfer_req_compl(struct ufs_hba *hba)
 		ufshcd_reset_intr_aggr(hba);
 
 	tr_doorbell = ufshcd_readl(hba, REG_UTP_TRANSFER_REQ_DOOR_BELL);
-	completed_reqs = tr_doorbell ^ hba->outstanding_reqs;
+	completed_reqs = ~tr_doorbell & hba->outstanding_reqs;
+	hba->outstanding_reqs &= ~completed_reqs;
+	spin_unlock_irqrestore(&hba->outstanding_lock, flags);
 
 	if (completed_reqs) {
 		__ufshcd_transfer_req_compl(hba, completed_reqs);
@@ -8638,7 +8665,7 @@ skip_err_handling:
 	hba->silence_err_logs = false;
 
 	if (clks_enabled) {
-		__ufshcd_release(hba, false);
+		ufshcd_release(hba, false);
 		hba->ufs_stats.clk_rel.ctx = ERR_HNDLR_WORK;
 	}
 out:
@@ -8837,7 +8864,9 @@ static irqreturn_t ufshcd_check_errors(struct ufs_hba *hba)
 {
 	bool queue_eh_work = false;
 	irqreturn_t retval = IRQ_NONE;
+	unsigned long flags;
 
+	spin_lock_irqsave(hba->host->host_lock, flags);
 	if (hba->errors & INT_FATAL_ERRORS || hba->ce_error)
 		queue_eh_work = true;
 
@@ -8882,6 +8911,7 @@ static irqreturn_t ufshcd_check_errors(struct ufs_hba *hba)
 		}
 		retval |= IRQ_HANDLED;
 	}
+	spin_unlock_irqrestore(hba->host->host_lock, flags);
 	/*
 	 * if (!queue_eh_work) -
 	 * Other errors are either non-fatal where host recovers
@@ -8902,15 +8932,18 @@ static irqreturn_t ufshcd_check_errors(struct ufs_hba *hba)
 static irqreturn_t ufshcd_tmc_handler(struct ufs_hba *hba)
 {
 	u32 tm_doorbell;
+	unsigned long flags;
+	irqreturn_t retval = IRQ_NONE;
 
+	spin_lock_irqsave(hba->host->host_lock, flags);
 	tm_doorbell = ufshcd_readl(hba, REG_UTP_TASK_REQ_DOOR_BELL);
 	hba->tm_condition = tm_doorbell ^ hba->outstanding_tasks;
 	if (hba->tm_condition) {
 		wake_up(&hba->tm_wq);
-		return IRQ_HANDLED;
-	} else {
-		return IRQ_NONE;
+		retval = IRQ_HANDLED;
 	}
+	spin_unlock_irqrestore(hba->host->host_lock, flags);
+	return retval;
 }
 
 /**
@@ -8960,10 +8993,12 @@ static irqreturn_t ufshcd_intr(int irq, void *__hba)
 	struct ufs_hba *hba = __hba;
 	int retries = hba->nutrs;
 
-	spin_lock(hba->host->host_lock);
 	intr_status = ufshcd_readl(hba, REG_INTERRUPT_STATUS);
 	hba->ufs_stats.last_intr_status = intr_status;
-	hba->ufs_stats.last_intr_ts = ktime_get();
+#ifdef CONFIG_DEBUG_FS
+	if (unlikely(hba->ufs_stats.enabled))
+		hba->ufs_stats.last_intr_ts = ktime_get();
+#endif
 
 	/*
 	 * There could be max of hba->nutrs reqs in flight and in worst case
@@ -8991,7 +9026,6 @@ static irqreturn_t ufshcd_intr(int irq, void *__hba)
 					UFSHCI_REG_SPACE_SIZE);
 	}
 
-	spin_unlock(hba->host->host_lock);
 	return retval;
 }
 
@@ -13270,6 +13304,7 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
 	/* Initailize wait queue for task management */
 	init_waitqueue_head(&hba->tm_wq);
 	init_waitqueue_head(&hba->tm_tag_wq);
+	spin_lock_init(&hba->outstanding_lock);
 
 	/* Initialize work queues */
 	snprintf(recovery_wq_name, ARRAY_SIZE(recovery_wq_name), "%s_%d",
