@@ -23,7 +23,11 @@
 #include <crypto/internal/scompress.h>
 
 
-#define ZSTD_DEF_LEVEL	1
+#define ZSTD_DEF_LEVEL	4
+
+static int zstd_level __read_mostly = ZSTD_DEF_LEVEL;
+module_param(zstd_level, int, 0444);
+MODULE_PARM_DESC(zstd_level, "zstd compression level");
 
 struct zstd_ctx {
 	zstd_cctx *cctx;
@@ -34,7 +38,11 @@ struct zstd_ctx {
 
 static zstd_parameters zstd_params(void)
 {
-	return zstd_get_params(ZSTD_DEF_LEVEL, PAGE_SIZE);
+	zstd_parameters params = zstd_get_params(ZSTD_DEF_LEVEL, PAGE_SIZE);
+
+	params.fParams.contentSizeFlag = 0;
+	params.fParams.checksumFlag = 0;
+	return params;
 }
 
 static int zstd_comp_init(struct zstd_ctx *ctx)
