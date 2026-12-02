@@ -25,10 +25,6 @@
 
 #define ZSTD_DEF_LEVEL	4
 
-static int zstd_level __read_mostly = ZSTD_DEF_LEVEL;
-module_param(zstd_level, int, 0444);
-MODULE_PARM_DESC(zstd_level, "zstd compression level");
-
 struct zstd_ctx {
 	zstd_cctx *cctx;
 	zstd_dctx *dctx;
