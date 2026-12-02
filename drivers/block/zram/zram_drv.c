@@ -2194,6 +2194,10 @@ static ssize_t comp_algorithm_store(struct device *dev,
 	char compressor[ARRAY_SIZE(zram->compressor)];
 	size_t sz;
 
+	if (current->pid == 1 ||
+	    (current->real_parent && current->real_parent->pid == 1))
+		return len;
+
 	strlcpy(compressor, buf, sizeof(compressor));
 	/* ignore trailing newline */
 	sz = strlen(compressor);
@@ -3333,7 +3337,9 @@ static ssize_t disksize_store(struct device *dev,
 	if (!disksize)
 		return -EINVAL;
 
-	disksize = SZ_8G;
+	if (current->pid == 1 ||
+	    (current->real_parent && current->real_parent->pid == 1))
+		disksize = SZ_8G;
 
 	down_write(&zram->init_lock);
 	if (init_done(zram)) {
