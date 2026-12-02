@@ -1271,8 +1271,6 @@ struct ufs_hba {
 #endif
 	char unique_number[UFS_UN_MAX_DIGITS + 1];
 
-	u32 transferred_sector;
-
 	unsigned int lc_info;
 	bool support_tw;
 	bool tw_state_not_allowed;
