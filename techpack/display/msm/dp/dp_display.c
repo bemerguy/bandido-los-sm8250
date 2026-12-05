@@ -2738,7 +2738,7 @@ static int secdp_event_thread(void *data)
 	spin_lock_init(&ev_data->event_lock);
 
 	while (!kthread_should_stop()) {
-		wait_event(ev_data->event_q,
+		wait_event_idle(ev_data->event_q,
 			(ev_data->pndx != ev_data->gndx) ||
 			kthread_should_stop());
 		spin_lock_irqsave(&ev_data->event_lock, flag);
