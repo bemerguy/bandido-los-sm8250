@@ -1680,12 +1680,20 @@ out:
 #undef LDST
 
 	STX_XADD_W: /* lock xadd *(u32 *)(dst_reg + off16) += src_reg */
-		atomic_add((u32) SRC, (atomic_t *)(unsigned long)
-			   (DST + insn->off));
+		if (insn->imm & BPF_FETCH)
+			SRC = (u32)atomic_fetch_add((u32)SRC,
+				(atomic_t *)(unsigned long)(DST + insn->off));
+		else
+			atomic_add((u32)SRC,
+				   (atomic_t *)(unsigned long)(DST + insn->off));
 		CONT;
 	STX_XADD_DW: /* lock xadd *(u64 *)(dst_reg + off16) += src_reg */
-		atomic64_add((u64) SRC, (atomic64_t *)(unsigned long)
-			     (DST + insn->off));
+		if (insn->imm & BPF_FETCH)
+			SRC = (u64)atomic64_fetch_add((u64)SRC,
+				(atomic64_t *)(unsigned long)(DST + insn->off));
+		else
+			atomic64_add((u64)SRC,
+				     (atomic64_t *)(unsigned long)(DST + insn->off));
 		CONT;
 
 	default_label:

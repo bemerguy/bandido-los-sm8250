@@ -103,6 +103,8 @@
 /* LSE atomics */
 #define A64_STADD(sf, Rn, Rs) \
 	aarch64_insn_gen_stadd(Rn, Rs, A64_SIZE(sf))
+#define A64_LDADDAL(sf, Rt, Rn, Rs) \
+	(aarch64_insn_gen_ldadd(Rt, Rn, Rs, A64_SIZE(sf)) | BIT(23) | BIT(22))
 
 /* Add/subtract (immediate) */
 #define A64_ADDSUB_IMM(sf, Rd, Rn, imm12, type) \

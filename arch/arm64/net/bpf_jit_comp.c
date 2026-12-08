@@ -826,8 +826,13 @@ emit_cond_jmp:
 			reg = tmp;
 		}
 		if (cpus_have_cap(ARM64_HAS_LSE_ATOMICS)) {
-			emit(A64_STADD(isdw, reg, src), ctx);
+			if (insn->imm == (BPF_ADD | BPF_FETCH))
+				emit(A64_LDADDAL(isdw, src, reg, src), ctx);
+			else
+				emit(A64_STADD(isdw, reg, src), ctx);
 		} else {
+			if (insn->imm != BPF_ADD)
+				return -EINVAL;
 			emit(A64_LDXR(isdw, tmp2, reg), ctx);
 			emit(A64_ADD(isdw, tmp2, tmp2, src), ctx);
 			emit(A64_STXR(isdw, tmp2, reg, tmp3), ctx);

@@ -4191,7 +4191,7 @@ static int check_xadd(struct bpf_verifier_env *env, int insn_idx, struct bpf_ins
 	int err;
 
 	if ((BPF_SIZE(insn->code) != BPF_W && BPF_SIZE(insn->code) != BPF_DW) ||
-	    insn->imm != 0) {
+	    (insn->imm != BPF_ADD && insn->imm != (BPF_ADD | BPF_FETCH))) {
 		verbose(env, "BPF_XADD uses reserved fields\n");
 		return -EINVAL;
 	}
@@ -4226,6 +4226,17 @@ static int check_xadd(struct bpf_verifier_env *env, int insn_idx, struct bpf_ins
 			       BPF_SIZE(insn->code), BPF_READ, -1, true);
 	if (err)
 		return err;
+
+	if (insn->imm & BPF_FETCH) {
+		err = check_reg_arg(env, insn->src_reg, DST_OP);
+		if (err)
+			return err;
+		err = check_mem_access(env, insn_idx, insn->dst_reg, insn->off,
+				       BPF_SIZE(insn->code), BPF_READ,
+				       insn->src_reg, true);
+		if (err)
+			return err;
+	}
 
 	/* check whether atomic_add can write into the same memory */
 	return check_mem_access(env, insn_idx, insn->dst_reg, insn->off,
@@ -10593,7 +10604,11 @@ static int resolve_pseudo_ldimm64(struct bpf_verifier_env *env)
 
 		if (BPF_CLASS(insn->code) == BPF_STX &&
 		    ((BPF_MODE(insn->code) != BPF_MEM &&
-		      BPF_MODE(insn->code) != BPF_XADD) || insn->imm != 0)) {
+		      BPF_MODE(insn->code) != BPF_XADD) ||
+		     (BPF_MODE(insn->code) == BPF_MEM && insn->imm != 0) ||
+		     (BPF_MODE(insn->code) == BPF_XADD &&
+		      insn->imm != BPF_ADD &&
+		      insn->imm != (BPF_ADD | BPF_FETCH)))) {
 			verbose(env, "BPF_STX uses reserved fields\n");
 			return -EINVAL;
 		}

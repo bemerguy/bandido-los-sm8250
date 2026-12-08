@@ -20,6 +20,10 @@
 /* ld/ldx fields */
 #define BPF_DW		0x18	/* double word (64-bit) */
 #define BPF_XADD	0xc0	/* exclusive add */
+#define BPF_ATOMIC	BPF_XADD /* atomic memory ops - op type in immediate */
+
+/* atomic op type fields (stored in immediate) */
+#define BPF_FETCH	0x01	/* not an opcode on its own, used to build others */
 
 /* alu/jmp fields */
 #define BPF_MOV		0xb0	/* mov reg to reg */
