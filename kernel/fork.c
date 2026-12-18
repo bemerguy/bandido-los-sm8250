@@ -1464,6 +1464,11 @@ static int copy_sighand(unsigned long clone_flags, struct task_struct *tsk)
 	spin_lock_irq(&current->sighand->siglock);
 	memcpy(sig->action, current->sighand->action, sizeof(sig->action));
 	spin_unlock_irq(&current->sighand->siglock);
+
+	/* Reset all signal handler not set to SIG_IGN to SIG_DFL. */
+	if (clone_flags & CLONE_CLEAR_SIGHAND)
+		flush_signal_handlers(tsk, 0);
+
 	return 0;
 }
 
@@ -1753,6 +1758,7 @@ static __latent_entropy struct task_struct *copy_process(
 					unsigned long stack_size,
 					int __user *parent_tidptr,
 					int __user *child_tidptr,
+					int __user *pidfd_ptr,
 					struct pid *pid,
 					int trace,
 					unsigned long tls,
@@ -1809,16 +1815,19 @@ static __latent_entropy struct task_struct *copy_process(
 			return ERR_PTR(-EINVAL);
 	}
 
+	if ((clone_flags & CLONE_SIGHAND) && (clone_flags & CLONE_CLEAR_SIGHAND))
+		return ERR_PTR(-EINVAL);
+
 	if (clone_flags & CLONE_PIDFD) {
 		/*
-		 * - CLONE_PARENT_SETTID is useless for pidfds and also
-		 *   parent_tidptr is used to return pidfds.
 		 * - CLONE_DETACHED is blocked so that we can potentially
 		 *   reuse it later for CLONE_PIDFD.
 		 * - CLONE_THREAD is blocked until someone really needs it.
 		 */
-		if (clone_flags &
-		    (CLONE_DETACHED | CLONE_PARENT_SETTID | CLONE_THREAD))
+		if (clone_flags & (CLONE_DETACHED | CLONE_THREAD))
+			return ERR_PTR(-EINVAL);
+		if ((clone_flags & CLONE_PARENT_SETTID) &&
+		    pidfd_ptr == parent_tidptr)
 			return ERR_PTR(-EINVAL);
 	}
 
@@ -2053,7 +2062,7 @@ static __latent_entropy struct task_struct *copy_process(
 		}
 		get_pid(pid);	/* held by pidfile now */
 
-		retval = put_user(pidfd, parent_tidptr);
+		retval = put_user(pidfd, pidfd_ptr);
 		if (retval)
 			goto bad_fork_put_pidfd;
 	}
@@ -2305,8 +2314,8 @@ static inline void init_idle_pids(struct task_struct *idle)
 struct task_struct *fork_idle(int cpu)
 {
 	struct task_struct *task;
-	task = copy_process(CLONE_VM, 0, 0, NULL, NULL, &init_struct_pid, 0, 0,
-			    cpu_to_node(cpu));
+	task = copy_process(CLONE_VM, 0, 0, NULL, NULL, NULL, &init_struct_pid,
+			    0, 0, cpu_to_node(cpu));
 	if (!IS_ERR(task)) {
 		init_idle_pids(task);
 		init_idle(task, cpu);
@@ -2321,12 +2330,13 @@ struct task_struct *fork_idle(int cpu)
  * It copies the process, and if successful kick-starts
  * it and waits for it to finish using the VM if required.
  */
-long _do_fork(unsigned long clone_flags,
-	      unsigned long stack_start,
-	      unsigned long stack_size,
-	      int __user *parent_tidptr,
-	      int __user *child_tidptr,
-	      unsigned long tls)
+static long __do_fork(unsigned long clone_flags,
+		      unsigned long stack_start,
+		      unsigned long stack_size,
+		      int __user *parent_tidptr,
+		      int __user *child_tidptr,
+		      int __user *pidfd_ptr,
+		      unsigned long tls)
 {
 	struct completion vfork;
 	struct pid *pid;
@@ -2353,7 +2363,8 @@ long _do_fork(unsigned long clone_flags,
 	}
 
 	p = copy_process(clone_flags, stack_start, stack_size, parent_tidptr,
-			 child_tidptr, NULL, trace, tls, NUMA_NO_NODE);
+			 child_tidptr, pidfd_ptr, NULL, trace, tls,
+			 NUMA_NO_NODE);
 	add_latent_entropy();
 
 	if (IS_ERR(p))
@@ -2399,6 +2410,17 @@ long _do_fork(unsigned long clone_flags,
 
 	put_pid(pid);
 	return nr;
+}
+
+long _do_fork(unsigned long clone_flags,
+	      unsigned long stack_start,
+	      unsigned long stack_size,
+	      int __user *parent_tidptr,
+	      int __user *child_tidptr,
+	      unsigned long tls)
+{
+	return __do_fork(clone_flags, stack_start, stack_size,
+			 parent_tidptr, child_tidptr, parent_tidptr, tls);
 }
 
 #ifndef CONFIG_HAVE_COPY_THREAD_TLS
@@ -2471,6 +2493,54 @@ SYSCALL_DEFINE5(clone, unsigned long, clone_flags, unsigned long, newsp,
 	return _do_fork(clone_flags, newsp, 0, parent_tidptr, child_tidptr, tls);
 }
 #endif
+
+SYSCALL_DEFINE2(clone3, struct clone_args __user *, uargs, size_t, size)
+{
+	struct clone_args kargs;
+	unsigned long stack_start = 0;
+	u64 valid_flags = (CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND |
+			   CLONE_PIDFD | CLONE_PTRACE | CLONE_VFORK |
+			   CLONE_PARENT | CLONE_THREAD | CLONE_NEWNS |
+			   CLONE_SYSVSEM | CLONE_SETTLS | CLONE_PARENT_SETTID |
+			   CLONE_CHILD_CLEARTID | CLONE_UNTRACED |
+			   CLONE_CHILD_SETTID | CLONE_NEWCGROUP |
+			   CLONE_NEWUTS | CLONE_NEWIPC | CLONE_NEWUSER |
+			   CLONE_NEWPID | CLONE_NEWNET | CLONE_IO |
+			   CLONE_CLEAR_SIGHAND);
+	int err;
+
+	if (unlikely(size > PAGE_SIZE))
+		return -E2BIG;
+	if (unlikely(size < CLONE_ARGS_SIZE_VER0))
+		return -EINVAL;
+
+	err = copy_struct_from_user(&kargs, sizeof(kargs), uargs, size);
+	if (err)
+		return err;
+
+	if (kargs.flags & ~valid_flags)
+		return -EINVAL;
+	if (kargs.exit_signal & ~((u64)CSIGNAL))
+		return -EINVAL;
+	if (kargs.set_tid_size || kargs.set_tid || kargs.cgroup)
+		return -EINVAL;
+	if ((kargs.stack && !kargs.stack_size) ||
+	    (!kargs.stack && kargs.stack_size))
+		return -EINVAL;
+	if (kargs.stack) {
+		stack_start = (unsigned long)kargs.stack +
+			      (unsigned long)kargs.stack_size;
+		if (stack_start < (unsigned long)kargs.stack)
+			return -EINVAL;
+	}
+
+	return __do_fork(kargs.flags | kargs.exit_signal,
+			 stack_start, (unsigned long)kargs.stack_size,
+			 u64_to_user_ptr(kargs.parent_tid),
+			 u64_to_user_ptr(kargs.child_tid),
+			 u64_to_user_ptr(kargs.pidfd),
+			 (unsigned long)kargs.tls);
+}
 
 void walk_process_tree(struct task_struct *top, proc_visitor visitor, void *data)
 {

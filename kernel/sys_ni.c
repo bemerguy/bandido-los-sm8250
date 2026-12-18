@@ -336,6 +336,7 @@ COND_SYSCALL(copy_file_range);
 COND_SYSCALL(pkey_mprotect);
 COND_SYSCALL(pkey_alloc);
 COND_SYSCALL(pkey_free);
+COND_SYSCALL(clone3);
 COND_SYSCALL(process_madvise);
 
 
