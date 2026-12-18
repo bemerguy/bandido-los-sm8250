@@ -95,6 +95,32 @@ struct robust_list_head {
 };
 
 /*
+ * Flags for futex2 syscalls.
+ */
+#define FUTEX2_SIZE_U32		0x02
+#define FUTEX2_PRIVATE		FUTEX_PRIVATE_FLAG
+#define FUTEX2_SIZE_MASK	0x03
+
+#define FUTEX_32		FUTEX2_SIZE_U32
+
+/* Max numbers of elements in a futex_waitv array */
+#define FUTEX_WAITV_MAX		128
+
+/**
+ * struct futex_waitv - A waiter for vectorized wait
+ * @val:	Expected value at uaddr
+ * @uaddr:	User address to wait on
+ * @flags:	Flags for this waiter
+ * @__reserved:	Reserved member to preserve data alignment. Should be 0.
+ */
+struct futex_waitv {
+	__u64 val;
+	__u64 uaddr;
+	__u32 flags;
+	__u32 __reserved;
+};
+
+/*
  * Are there any waiters for this robust futex:
  */
 #define FUTEX_WAITERS		0x80000000
