@@ -95,9 +95,8 @@ if [[ -f "$IMAGE" ]]; then
 
 	KERNELZIP="bandido-$(date +"%Y%m%d%H%M").zip"
 
-	rm AnyKernel3/dtb* >/dev/null 2>&1
-	rm AnyKernel3/*Image* >/dev/null 2>&1
-	rm AnyKernel3/*.zip >/dev/null 2>&1
+	rm -f AnyKernel3/dtb* AnyKernel3/*Image* AnyKernel3/*.zip \
+		AnyKernel3/boot_template.img AnyKernel3/vbmeta_disabled.img >/dev/null 2>&1
 
 	# Manual DTBO packaging using official script
 	DTBO_FILES=$(find out/arch/arm64/boot/dts/samsung/ -name "*.dtbo" | sort)
@@ -110,6 +109,42 @@ if [[ -f "$IMAGE" ]]; then
 	cat out/arch/arm64/boot/dts/vendor/qcom/kona.dtb \
 		out/arch/arm64/boot/dts/vendor/qcom/kona-v2.dtb \
 		out/arch/arm64/boot/dts/vendor/qcom/kona-v2.1.dtb > AnyKernel3/dtb
+
+	# Generate clean r8q Header v2 boot template (gzip ramdisk, no AVB/Samsung footers)
+	# and AVB 2.0 vbmeta_disabled.img (Algorithm=NONE, Flags=3) for AnyKernel3
+	python3 - << 'PYEOF'
+import gzip, struct
+
+ps = 4096
+pad = lambda b: b + b"\x00" * ((ps - len(b) % ps) % ps)
+
+# 1. Clean r8q Header v2 boot_template.img (16 KiB)
+dummy_k = b"\x00" * 16
+dummy_r = gzip.compress(b"\x00" * 16, mtime=0)
+dummy_d = b"\xd0\x0d\xfe\xed" + struct.pack(">I", 40) + b"\x00" * 32
+bhdr = bytearray(ps)
+bhdr[0:8] = b"ANDROID!"
+struct.pack_into("<10I", bhdr, 8,
+    len(dummy_k), 0x00008000,
+    len(dummy_r), 0x01000000,
+    0,            0x00f00000,
+    0x00000100,   ps,
+    2,            0)
+struct.pack_into("<IQIIQ", bhdr, 1632, 0, 0, 1660, len(dummy_d), 0x01f00000)
+with open("AnyKernel3/boot_template.img", "wb") as f:
+    f.write(bytes(bhdr) + pad(dummy_k) + pad(dummy_r) + pad(dummy_d))
+
+# 2. AVB 2.0 vbmeta_disabled.img (4 KiB, Algorithm=NONE, Flags=3)
+vhdr = bytearray(256)
+vhdr[0:4] = b"AVB0"
+struct.pack_into(">II", vhdr, 4, 1, 0)
+struct.pack_into(">QQ", vhdr, 12, 0, 0)
+struct.pack_into(">I",  vhdr, 28, 0)
+struct.pack_into(">I",  vhdr, 120, 3)
+vhdr[128:141] = b"avbtool 1.2.0"
+with open("AnyKernel3/vbmeta_disabled.img", "wb") as f:
+    f.write(bytes(vhdr) + b"\x00" * (ps - 256))
+PYEOF
 
 	cd AnyKernel3
 
