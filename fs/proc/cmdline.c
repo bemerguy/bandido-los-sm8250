@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0
+#include <linux/cred.h>
 #include <linux/fs.h>
 #include <linux/init.h>
 #include <linux/proc_fs.h>
 #include <linux/seq_file.h>
 #include <linux/slab.h>
 #include <linux/string.h>
+#include <linux/uidgid.h>
 
 #ifdef CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
 extern struct static_key_false susfs_is_fake_cmdline_or_bootconfig_buffer_set;
@@ -91,7 +93,10 @@ static int cmdline_proc_show(struct seq_file *m, void *v)
 		return 0;
 	}
 #endif
-	seq_puts(m, sanitized_command_line ? sanitized_command_line : saved_command_line);
+	if (uid_eq(current_uid(), GLOBAL_ROOT_UID) || !sanitized_command_line)
+		seq_puts(m, saved_command_line);
+	else
+		seq_puts(m, sanitized_command_line);
 	seq_putc(m, '\n');
 	return 0;
 }
