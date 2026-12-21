@@ -75,7 +75,7 @@
 			#size-cells = <0>;
 			qcom,speed-bin = <0>;
 			qcom,initial-pwrlevel = <8>;
-			qcom,throttle-pwrlevel = <8>;
+			qcom,throttle-pwrlevel = <3>;
 
 			qcom,gpu-pwrlevel@0 {
 				reg = <0>;

@@ -78,7 +78,6 @@
 	};
 
 	pm8150l-bcl-lvl0 {
-		disable-thermal-zone;
 		cooling-maps {
 			vph_cpu4 {
 				trip = <&l_bcl_lvl0>;
@@ -98,7 +97,6 @@
 	};
 
 	pm8150l-bcl-lvl1 {
-		disable-thermal-zone;
 		cooling-maps {
 			vph_cpu6 {
 				trip = <&l_bcl_lvl1>;
@@ -118,7 +116,6 @@
 	};
 
 	pm8150l-bcl-lvl2 {
-		disable-thermal-zone;
 		cooling-maps {
 			vph_gpu2 {
 				trip = <&l_bcl_lvl2>;
