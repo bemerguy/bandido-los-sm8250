@@ -19,6 +19,8 @@
 #undef TSP_VERBOSE_DEBUG
 
 #include <linux/module.h>
+#include <linux/cache.h>
+#include <linux/rtmutex.h>
 #include <linux/input.h>
 #include <linux/i2c.h>
 #include <linux/miscdevice.h>
@@ -735,7 +737,7 @@ struct zt_ts_info {
 	struct mutex modechange;
 	struct mutex work_lock;
 	struct mutex raw_data_lock;
-	struct mutex i2c_mutex;
+	struct rt_mutex i2c_mutex;
 	struct mutex sponge_mutex;
 	struct mutex power_init;
 
@@ -853,6 +855,7 @@ struct zt_ts_info {
 	int fuzing_udelay;
 	bool zt7650m_enabled;
 	struct sec_tclm_data *tdata;
+	u8 i2c_dma_buf[256] ____cacheline_aligned;
 };
 
 #ifdef CONFIG_TRUSTONIC_TRUSTED_UI
@@ -920,7 +923,7 @@ static inline s32 read_data(struct i2c_client *client,
 	}
 #endif
 
-	mutex_lock(&info->i2c_mutex);
+	rt_mutex_lock(&info->i2c_mutex);
 
 retry:
 	/* select register*/
@@ -933,21 +936,39 @@ retry:
 			goto retry;
 
 		info->comm_err_count++;
-		mutex_unlock(&info->i2c_mutex);
+		rt_mutex_unlock(&info->i2c_mutex);
 		goto I2C_ERROR;
 	}
 	/* for setup tx transaction. */
 	usleep_range(DELAY_FOR_TRANSCATION, DELAY_FOR_TRANSCATION);
-	ret = i2c_master_recv(client , values , length);
+	if (length > 32 && likely(length <= sizeof(info->i2c_dma_buf))) {
+		struct i2c_msg msg = {
+			.addr = client->addr,
+			.flags = (client->flags & I2C_M_TEN) |
+				 I2C_M_RD | I2C_M_DMA_SAFE,
+			.len = length,
+			.buf = info->i2c_dma_buf,
+		};
+
+		ret = i2c_transfer(client->adapter, &msg, 1);
+		if (ret == 1) {
+			memcpy(values, info->i2c_dma_buf, length);
+			ret = length;
+		} else if (ret >= 0) {
+			ret = -EIO;
+		}
+	} else {
+		ret = i2c_master_recv(client , values , length);
+	}
 	if (ret < 0) {
 		input_err(true, &info->client->dev, "%s: recv failed %d\n", __func__, ret);
 		info->comm_err_count++;
-		mutex_unlock(&info->i2c_mutex);
+		rt_mutex_unlock(&info->i2c_mutex);
 		goto I2C_ERROR;
 	}
 
 	usleep_range(DELAY_FOR_POST_TRANSCATION, DELAY_FOR_POST_TRANSCATION);
-	mutex_unlock(&info->i2c_mutex);
+	rt_mutex_unlock(&info->i2c_mutex);
 	return length;
 
 I2C_ERROR:
@@ -1000,7 +1021,7 @@ static inline s32 write_data(struct i2c_client *client,
 	}
 #endif
 
-	mutex_lock(&info->i2c_mutex);
+	rt_mutex_lock(&info->i2c_mutex);
 
 	pkt[0] = (reg) & 0xff; /* reg addr */
 	pkt[1] = (reg >> 8)&0xff;
@@ -1016,12 +1037,12 @@ retry:
 			goto retry;
 
 		info->comm_err_count++;
-		mutex_unlock(&info->i2c_mutex);
+		rt_mutex_unlock(&info->i2c_mutex);
 		goto I2C_ERROR;
 	}
 
 	usleep_range(DELAY_FOR_POST_TRANSCATION, DELAY_FOR_POST_TRANSCATION);
-	mutex_unlock(&info->i2c_mutex);
+	rt_mutex_unlock(&info->i2c_mutex);
 	return length;
 I2C_ERROR:
 	if (info->work_state == PROBE) {
@@ -1080,7 +1101,7 @@ static inline s32 write_cmd(struct i2c_client *client, u16 reg)
 	}
 #endif
 
-	mutex_lock(&info->i2c_mutex);
+	rt_mutex_lock(&info->i2c_mutex);
 
 retry:
 	ret = i2c_master_send(client , (u8 *)&reg , 2);
@@ -1092,12 +1113,12 @@ retry:
 			goto retry;
 
 		info->comm_err_count++;
-		mutex_unlock(&info->i2c_mutex);
+		rt_mutex_unlock(&info->i2c_mutex);
 		goto I2C_ERROR;
 	}
 
 	usleep_range(DELAY_FOR_POST_TRANSCATION, DELAY_FOR_POST_TRANSCATION);
-	mutex_unlock(&info->i2c_mutex);
+	rt_mutex_unlock(&info->i2c_mutex);
 	return I2C_SUCCESS;
 
 I2C_ERROR:
@@ -1150,7 +1171,7 @@ static inline s32 read_raw_data(struct i2c_client *client,
 	}
 #endif
 
-	mutex_lock(&info->i2c_mutex);
+	rt_mutex_lock(&info->i2c_mutex);
 
 retry:
 	/* select register */
@@ -1163,7 +1184,7 @@ retry:
 			goto retry;
 
 		info->comm_err_count++;
-		mutex_unlock(&info->i2c_mutex);
+		rt_mutex_unlock(&info->i2c_mutex);
 		goto I2C_ERROR;
 	}
 
@@ -1174,12 +1195,12 @@ retry:
 	if (ret < 0) {
 		input_err(true, &info->client->dev, "%s: recv failed %d\n", __func__, ret);
 		info->comm_err_count++;
-		mutex_unlock(&info->i2c_mutex);
+		rt_mutex_unlock(&info->i2c_mutex);
 		goto I2C_ERROR;
 	}
 
 	usleep_range(DELAY_FOR_POST_TRANSCATION, DELAY_FOR_POST_TRANSCATION);
-	mutex_unlock(&info->i2c_mutex);
+	rt_mutex_unlock(&info->i2c_mutex);
 	return length;
 
 I2C_ERROR:
@@ -1230,14 +1251,14 @@ static inline s32 read_firmware_data(struct i2c_client *client,
 	}
 #endif
 
-	mutex_lock(&info->i2c_mutex);
+	rt_mutex_lock(&info->i2c_mutex);
 
 	/* select register*/
 	ret = i2c_master_send(client , (u8 *)&addr , 2);
 	if (ret < 0) {
 		input_err(true, &info->client->dev, "%s: send failed %d\n", __func__, ret);
 		info->comm_err_count++;
-		mutex_unlock(&info->i2c_mutex);
+		rt_mutex_unlock(&info->i2c_mutex);
 		return ret;
 	}
 
@@ -1248,12 +1269,12 @@ static inline s32 read_firmware_data(struct i2c_client *client,
 	if (ret < 0) {
 		input_err(true, &info->client->dev, "%s: recv failed %d\n", __func__, ret);
 		info->comm_err_count++;
-		mutex_unlock(&info->i2c_mutex);
+		rt_mutex_unlock(&info->i2c_mutex);
 		return ret;
 	}
 
 	usleep_range(DELAY_FOR_POST_TRANSCATION, DELAY_FOR_POST_TRANSCATION);
-	mutex_unlock(&info->i2c_mutex);
+	rt_mutex_unlock(&info->i2c_mutex);
 	return length;
 }
 
@@ -9978,7 +9999,7 @@ static int zt_ts_probe(struct i2c_client *client,
 	mutex_init(&info->set_lpmode_lock);
 	mutex_init(&info->work_lock);
 	mutex_init(&info->raw_data_lock);
-	mutex_init(&info->i2c_mutex);
+	rt_mutex_init(&info->i2c_mutex);
 	mutex_init(&info->sponge_mutex);
 	mutex_init(&info->power_init);
 #if ESD_TIMER_INTERVAL
@@ -10115,7 +10136,8 @@ static int zt_ts_probe(struct i2c_client *client,
 
 	/* ret = request_threaded_irq(info->irq, ts_int_handler, zt_touch_work,*/
 	ret = request_threaded_irq(info->irq, NULL, zt_touch_work,
-			IRQF_TRIGGER_FALLING | IRQF_ONESHOT , ZT_TS_DEVICE, info);
+			IRQF_TRIGGER_FALLING | IRQF_ONESHOT | IRQF_HIGHPRI,
+			ZT_TS_DEVICE, info);
 
 	if (ret) {
 		input_info(true, &client->dev, "unable to register irq.(%s)\r\n",
