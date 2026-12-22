@@ -567,7 +567,7 @@ static int syna_tcm_report_notifier(void *data)
 	struct syna_tcm_module_handler *mod_handler;
 	struct syna_tcm_hcd *tcm_hcd = data;
 
-	sched_setscheduler_nocheck(current, SCHED_RR, &param);
+	sched_setscheduler_nocheck(current, SCHED_FIFO, &param);
 
 	set_current_state(TASK_INTERRUPTIBLE);
 
@@ -644,7 +644,8 @@ static void syna_tcm_dispatch_report(struct syna_tcm_hcd *tcm_hcd)
 	UNLOCK_BUFFER(tcm_hcd->report.buffer);
 	UNLOCK_BUFFER(tcm_hcd->in);
 
-	wake_up_process(tcm_hcd->notifier_thread);
+	if (unlikely(tcm_hcd->async_report_id == REPORT_IDENTIFY))
+		wake_up_process(tcm_hcd->notifier_thread);
 }
 
 /**
@@ -1172,7 +1173,7 @@ static int syna_tcm_read_message(struct syna_tcm_hcd *tcm_hcd,
 	unsigned int total_length;
 	struct syna_tcm_message_header *header;
 
-	mutex_lock(&tcm_hcd->rw_ctrl_mutex);
+	rt_mutex_lock(&tcm_hcd->rw_ctrl_mutex);
 
 	if (in_buf != NULL) {
 		retval = syna_tcm_raw_read(tcm_hcd, in_buf, length);
@@ -1309,7 +1310,7 @@ check_padding:
 		tcm_hcd->read_length = total_length;
 #endif
 
-	mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
+	rt_mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
 
 	syna_tcm_dispatch_message(tcm_hcd);
 
@@ -1325,7 +1326,7 @@ exit:
 		}
 	}
 
-	mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
+	rt_mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
 
 	return retval;
 }
@@ -1372,11 +1373,11 @@ static int syna_tcm_write_message(struct syna_tcm_hcd *tcm_hcd,
 
 	mutex_lock(&tcm_hcd->command_mutex);
 
-	mutex_lock(&tcm_hcd->rw_ctrl_mutex);
+	rt_mutex_lock(&tcm_hcd->rw_ctrl_mutex);
 
 	if (resp_buf == NULL) {
 		retval = syna_tcm_raw_write(tcm_hcd, command, payload, length);
-		mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
+		rt_mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
 		goto exit;
 	}
 
@@ -1434,7 +1435,7 @@ static int syna_tcm_write_message(struct syna_tcm_hcd *tcm_hcd,
 			LOGE(tcm_hcd->pdev->dev.parent,
 				"Failed to allocate memory for out.buf\n");
 			UNLOCK_BUFFER(tcm_hcd->out);
-			mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
+			rt_mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
 			goto exit;
 		}
 
@@ -1453,7 +1454,7 @@ static int syna_tcm_write_message(struct syna_tcm_hcd *tcm_hcd,
 					LOGE(tcm_hcd->pdev->dev.parent,
 						"Failed to copy payload\n");
 					UNLOCK_BUFFER(tcm_hcd->out);
-					mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
+					rt_mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
 					goto exit;
 				}
 			}
@@ -1469,7 +1470,7 @@ static int syna_tcm_write_message(struct syna_tcm_hcd *tcm_hcd,
 				LOGE(tcm_hcd->pdev->dev.parent,
 						"Failed to copy payload\n");
 				UNLOCK_BUFFER(tcm_hcd->out);
-				mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
+				rt_mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
 				goto exit;
 			}
 		}
@@ -1481,7 +1482,7 @@ static int syna_tcm_write_message(struct syna_tcm_hcd *tcm_hcd,
 			LOGE(tcm_hcd->pdev->dev.parent,
 					"Failed to write to device\n");
 			UNLOCK_BUFFER(tcm_hcd->out);
-			mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
+			rt_mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
 			goto exit;
 		}
 
@@ -1493,7 +1494,7 @@ static int syna_tcm_write_message(struct syna_tcm_hcd *tcm_hcd,
 
 	UNLOCK_BUFFER(tcm_hcd->out);
 
-	mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
+	rt_mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
 
 	if (tcm_hcd->do_polling && polling_delay_ms) {
 		queue_delayed_work(tcm_hcd->polling_workqueue,
@@ -1633,16 +1634,16 @@ static void syna_tcm_watchdog_work(struct work_struct *work)
 	struct syna_tcm_hcd *tcm_hcd =
 			container_of(watchdog, struct syna_tcm_hcd, watchdog);
 
-	if (mutex_is_locked(&tcm_hcd->rw_ctrl_mutex))
+	if (rt_mutex_is_locked(&tcm_hcd->rw_ctrl_mutex))
 		goto exit;
 
-	mutex_lock(&tcm_hcd->rw_ctrl_mutex);
+	rt_mutex_lock(&tcm_hcd->rw_ctrl_mutex);
 
 	retval = syna_tcm_read(tcm_hcd,
 			&tcm_hcd->marker,
 			1);
 
-	mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
+	rt_mutex_unlock(&tcm_hcd->rw_ctrl_mutex);
 
 	if (retval < 0 || tcm_hcd->marker != MESSAGE_MARKER) {
 		LOGE(tcm_hcd->pdev->dev.parent,
@@ -1745,7 +1746,8 @@ static int syna_tcm_enable_irq(struct syna_tcm_hcd *tcm_hcd, bool en, bool ns)
 
 		if (irq_freed) {
 			retval = request_threaded_irq(tcm_hcd->irq, NULL,
-					syna_tcm_isr, bdata->irq_flags,
+					syna_tcm_isr,
+					bdata->irq_flags | IRQF_HIGHPRI,
 					PLATFORM_DRIVER_NAME, tcm_hcd);
 			if (retval < 0) {
 				LOGE(tcm_hcd->pdev->dev.parent,
@@ -3370,8 +3372,8 @@ static int syna_tcm_probe(struct platform_device *pdev)
 	mutex_init(&tcm_hcd->extif_mutex);
 	mutex_init(&tcm_hcd->reset_mutex);
 	mutex_init(&tcm_hcd->irq_en_mutex);
-	mutex_init(&tcm_hcd->io_ctrl_mutex);
-	mutex_init(&tcm_hcd->rw_ctrl_mutex);
+	rt_mutex_init(&tcm_hcd->io_ctrl_mutex);
+	rt_mutex_init(&tcm_hcd->rw_ctrl_mutex);
 	mutex_init(&tcm_hcd->command_mutex);
 	mutex_init(&tcm_hcd->identify_mutex);
 

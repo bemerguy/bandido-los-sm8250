@@ -176,7 +176,7 @@ static int syna_tcm_i2c_rmi_read(struct syna_tcm_hcd *tcm_hcd,
 	struct i2c_client *i2c = to_i2c_client(tcm_hcd->pdev->dev.parent);
 	const struct syna_tcm_board_data *bdata = tcm_hcd->hw_if->bdata;
 
-	mutex_lock(&tcm_hcd->io_ctrl_mutex);
+	rt_mutex_lock(&tcm_hcd->io_ctrl_mutex);
 
 	address = (unsigned char)addr;
 
@@ -208,7 +208,7 @@ static int syna_tcm_i2c_rmi_read(struct syna_tcm_hcd *tcm_hcd,
 	}
 
 exit:
-	mutex_unlock(&tcm_hcd->io_ctrl_mutex);
+	rt_mutex_unlock(&tcm_hcd->io_ctrl_mutex);
 
 	return retval;
 }
@@ -223,7 +223,7 @@ static int syna_tcm_i2c_rmi_write(struct syna_tcm_hcd *tcm_hcd,
 	struct i2c_client *i2c = to_i2c_client(tcm_hcd->pdev->dev.parent);
 	const struct syna_tcm_board_data *bdata = tcm_hcd->hw_if->bdata;
 
-	mutex_lock(&tcm_hcd->io_ctrl_mutex);
+	rt_mutex_lock(&tcm_hcd->io_ctrl_mutex);
 
 	byte_count = length + 1;
 
@@ -269,7 +269,7 @@ static int syna_tcm_i2c_rmi_write(struct syna_tcm_hcd *tcm_hcd,
 	}
 
 exit:
-	mutex_unlock(&tcm_hcd->io_ctrl_mutex);
+	rt_mutex_unlock(&tcm_hcd->io_ctrl_mutex);
 
 	return retval;
 }
@@ -282,10 +282,12 @@ static int syna_tcm_i2c_read(struct syna_tcm_hcd *tcm_hcd, unsigned char *data,
 	struct i2c_msg msg;
 	struct i2c_client *i2c = to_i2c_client(tcm_hcd->pdev->dev.parent);
 
-	mutex_lock(&tcm_hcd->io_ctrl_mutex);
+	rt_mutex_lock(&tcm_hcd->io_ctrl_mutex);
 
 	msg.addr = i2c->addr;
-	msg.flags = I2C_M_RD;
+	msg.flags = I2C_M_RD |
+		    ((length > 32 && virt_addr_valid(data)) ?
+		     I2C_M_DMA_SAFE : 0);
 	msg.len = length;
 	msg.buf = data;
 
@@ -307,7 +309,7 @@ static int syna_tcm_i2c_read(struct syna_tcm_hcd *tcm_hcd, unsigned char *data,
 	}
 
 exit:
-	mutex_unlock(&tcm_hcd->io_ctrl_mutex);
+	rt_mutex_unlock(&tcm_hcd->io_ctrl_mutex);
 
 	return retval;
 }
@@ -320,10 +322,11 @@ static int syna_tcm_i2c_write(struct syna_tcm_hcd *tcm_hcd, unsigned char *data,
 	struct i2c_msg msg;
 	struct i2c_client *i2c = to_i2c_client(tcm_hcd->pdev->dev.parent);
 
-	mutex_lock(&tcm_hcd->io_ctrl_mutex);
+	rt_mutex_lock(&tcm_hcd->io_ctrl_mutex);
 
 	msg.addr = i2c->addr;
-	msg.flags = 0;
+	msg.flags = (length > 32 && virt_addr_valid(data)) ?
+		    I2C_M_DMA_SAFE : 0;
 	msg.len = length;
 	msg.buf = data;
 
@@ -345,7 +348,7 @@ static int syna_tcm_i2c_write(struct syna_tcm_hcd *tcm_hcd, unsigned char *data,
 	}
 
 exit:
-	mutex_unlock(&tcm_hcd->io_ctrl_mutex);
+	rt_mutex_unlock(&tcm_hcd->io_ctrl_mutex);
 
 	return retval;
 }

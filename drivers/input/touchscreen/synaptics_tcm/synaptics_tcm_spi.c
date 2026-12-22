@@ -291,7 +291,7 @@ static int syna_tcm_spi_rmi_read(struct syna_tcm_hcd *tcm_hcd,
 	struct spi_device *spi = to_spi_device(tcm_hcd->pdev->dev.parent);
 	const struct syna_tcm_board_data *bdata = tcm_hcd->hw_if->bdata;
 
-	mutex_lock(&tcm_hcd->io_ctrl_mutex);
+	rt_mutex_lock(&tcm_hcd->io_ctrl_mutex);
 
 	spi_message_init(&msg);
 
@@ -356,7 +356,7 @@ static int syna_tcm_spi_rmi_read(struct syna_tcm_hcd *tcm_hcd,
 	spi->mode = mode;
 
 exit:
-	mutex_unlock(&tcm_hcd->io_ctrl_mutex);
+	rt_mutex_unlock(&tcm_hcd->io_ctrl_mutex);
 
 	return retval;
 }
@@ -371,7 +371,7 @@ static int syna_tcm_spi_rmi_write(struct syna_tcm_hcd *tcm_hcd,
 	struct spi_device *spi = to_spi_device(tcm_hcd->pdev->dev.parent);
 	const struct syna_tcm_board_data *bdata = tcm_hcd->hw_if->bdata;
 
-	mutex_lock(&tcm_hcd->io_ctrl_mutex);
+	rt_mutex_lock(&tcm_hcd->io_ctrl_mutex);
 
 	spi_message_init(&msg);
 
@@ -418,7 +418,7 @@ static int syna_tcm_spi_rmi_write(struct syna_tcm_hcd *tcm_hcd,
 	spi->mode = mode;
 
 exit:
-	mutex_unlock(&tcm_hcd->io_ctrl_mutex);
+	rt_mutex_unlock(&tcm_hcd->io_ctrl_mutex);
 
 	return retval;
 }
@@ -432,7 +432,7 @@ static int syna_tcm_spi_read(struct syna_tcm_hcd *tcm_hcd, unsigned char *data,
 	struct spi_device *spi = to_spi_device(tcm_hcd->pdev->dev.parent);
 	const struct syna_tcm_board_data *bdata = tcm_hcd->hw_if->bdata;
 
-	mutex_lock(&tcm_hcd->io_ctrl_mutex);
+	rt_mutex_lock(&tcm_hcd->io_ctrl_mutex);
 
 	spi_message_init(&msg);
 
@@ -477,7 +477,7 @@ static int syna_tcm_spi_read(struct syna_tcm_hcd *tcm_hcd, unsigned char *data,
 	}
 
 exit:
-	mutex_unlock(&tcm_hcd->io_ctrl_mutex);
+	rt_mutex_unlock(&tcm_hcd->io_ctrl_mutex);
 
 	return retval;
 }
@@ -491,7 +491,7 @@ static int syna_tcm_spi_write(struct syna_tcm_hcd *tcm_hcd, unsigned char *data,
 	struct spi_device *spi = to_spi_device(tcm_hcd->pdev->dev.parent);
 	const struct syna_tcm_board_data *bdata = tcm_hcd->hw_if->bdata;
 
-	mutex_lock(&tcm_hcd->io_ctrl_mutex);
+	rt_mutex_lock(&tcm_hcd->io_ctrl_mutex);
 
 	spi_message_init(&msg);
 
@@ -532,7 +532,7 @@ static int syna_tcm_spi_write(struct syna_tcm_hcd *tcm_hcd, unsigned char *data,
 	}
 
 exit:
-	mutex_unlock(&tcm_hcd->io_ctrl_mutex);
+	rt_mutex_unlock(&tcm_hcd->io_ctrl_mutex);
 
 	return retval;
 }

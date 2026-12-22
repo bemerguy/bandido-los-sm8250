@@ -39,6 +39,7 @@
 #include <linux/input.h>
 #include <linux/delay.h>
 #include <linux/platform_device.h>
+#include <linux/rtmutex.h>
 #include <linux/slab.h>
 #include <linux/input/synaptics_tcm.h>
 #ifdef CONFIG_DRM
@@ -80,14 +81,14 @@
 #define LOGE(dev, log, ...) LOGy(dev_err, dev, log, ##__VA_ARGS__)
 
 #define INIT_BUFFER(buffer, is_clone) \
-	mutex_init(&buffer.buf_mutex); \
+	rt_mutex_init(&buffer.buf_mutex); \
 	buffer.clone = is_clone
 
 #define LOCK_BUFFER(buffer) \
-	mutex_lock(&buffer.buf_mutex)
+	rt_mutex_lock(&buffer.buf_mutex)
 
 #define UNLOCK_BUFFER(buffer) \
-	mutex_unlock(&buffer.buf_mutex)
+	rt_mutex_unlock(&buffer.buf_mutex)
 
 #define RELEASE_BUFFER(buffer) \
 	do { \
@@ -313,7 +314,7 @@ struct syna_tcm_buffer {
 	unsigned char *buf;
 	unsigned int buf_size;
 	unsigned int data_length;
-	struct mutex buf_mutex;
+	struct rt_mutex buf_mutex;
 };
 
 struct syna_tcm_report {
@@ -420,8 +421,8 @@ struct syna_tcm_hcd {
 	struct mutex extif_mutex;
 	struct mutex reset_mutex;
 	struct mutex irq_en_mutex;
-	struct mutex io_ctrl_mutex;
-	struct mutex rw_ctrl_mutex;
+	struct rt_mutex io_ctrl_mutex;
+	struct rt_mutex rw_ctrl_mutex;
 	struct mutex command_mutex;
 	struct mutex identify_mutex;
 	struct delayed_work polling_work;
