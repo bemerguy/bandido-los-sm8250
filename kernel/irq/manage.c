@@ -1223,7 +1223,8 @@ setup_irq_thread(struct irqaction *new, unsigned int irq, bool secondary)
 {
 	struct task_struct *t;
 	struct sched_param param = {
-		.sched_priority = MAX_USER_RT_PRIO/2,
+		.sched_priority = (new->flags & IRQF_HIGHPRI) ?
+				  MAX_USER_RT_PRIO - 1 : MAX_USER_RT_PRIO / 2,
 	};
 
 	if (!secondary) {
@@ -1237,6 +1238,9 @@ setup_irq_thread(struct irqaction *new, unsigned int irq, bool secondary)
 
 	if (IS_ERR(t))
 		return PTR_ERR(t);
+
+	if (new->flags & IRQF_HIGHPRI)
+		t->flags |= PF_MEMALLOC;
 
 	sched_setscheduler_nocheck(t, SCHED_FIFO, &param);
 
