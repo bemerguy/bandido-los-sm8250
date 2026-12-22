@@ -83,11 +83,6 @@ enum i2c_se_mode {
 	GSI_ONLY,
 };
 
-struct dbg_buf_ctxt {
-	void *virt_buf;
-	void *map_buf;
-};
-
 struct geni_i2c_dev {
 	struct device *dev;
 	void __iomem *base;
@@ -126,8 +121,6 @@ struct geni_i2c_dev {
 	enum i2c_se_mode se_mode;
 	bool cmd_done;
 	bool is_shared;
-	u32 dbg_num;
-	struct dbg_buf_ctxt *dbg_buf_ptr;
 };
 
 static struct geni_i2c_dev *gi2c_dev_dbg[MAX_SE];
@@ -595,12 +588,6 @@ static int geni_i2c_gsi_xfer(struct i2c_adapter *adap, struct i2c_msg msgs[],
 				i2c_put_dma_safe_msg_buf(dma_buf, &msgs[i],
 								false);
 				goto geni_i2c_gsi_xfer_out;
-
-			} else if (gi2c->dbg_buf_ptr) {
-				gi2c->dbg_buf_ptr[i].virt_buf =
-							(void *)dma_buf;
-				gi2c->dbg_buf_ptr[i].map_buf =
-							(void *)&gi2c->rx_ph;
 			}
 			gi2c->rx_t.dword[0] =
 				MSM_GPI_DMA_W_BUFFER_TRE_DWORD0(gi2c->rx_ph);
@@ -644,12 +631,6 @@ static int geni_i2c_gsi_xfer(struct i2c_adapter *adap, struct i2c_msg msgs[],
 				i2c_put_dma_safe_msg_buf(dma_buf, &msgs[i],
 								false);
 				goto geni_i2c_gsi_xfer_out;
-
-			} else if (gi2c->dbg_buf_ptr) {
-				gi2c->dbg_buf_ptr[i].virt_buf =
-							(void *)dma_buf;
-				gi2c->dbg_buf_ptr[i].map_buf =
-							(void *)&gi2c->tx_ph;
 			}
 
 			gi2c->tx_t.dword[0] =
@@ -762,14 +743,6 @@ static int geni_i2c_xfer(struct i2c_adapter *adap,
 	GENI_SE_DBG(gi2c->ipcl, false, gi2c->dev,
 		"n:%d addr:0x%x\n", num, msgs[0].addr);
 
-	gi2c->dbg_num = num;
-	kfree(gi2c->dbg_buf_ptr);
-	gi2c->dbg_buf_ptr =
-		kcalloc(num, sizeof(struct dbg_buf_ctxt), GFP_KERNEL);
-	if (!gi2c->dbg_buf_ptr)
-		GENI_SE_ERR(gi2c->ipcl, false, gi2c->dev,
-			"Buf logging pointer not available\n");
-
 	if (gi2c->se_mode == GSI_ONLY) {
 		ret = geni_i2c_gsi_xfer(adap, msgs, num);
 		goto geni_i2c_txn_ret;
@@ -827,11 +800,6 @@ static int geni_i2c_xfer(struct i2c_adapter *adap,
 					mode = FIFO_MODE;
 					ret = geni_se_select_mode(gi2c->base,
 								  mode);
-				} else if (gi2c->dbg_buf_ptr) {
-					gi2c->dbg_buf_ptr[i].virt_buf =
-								(void *)dma_buf;
-					gi2c->dbg_buf_ptr[i].map_buf =
-								(void *)&rx_dma;
 				}
 			}
 		} else {
@@ -851,11 +819,6 @@ static int geni_i2c_xfer(struct i2c_adapter *adap,
 					mode = FIFO_MODE;
 					ret = geni_se_select_mode(gi2c->base,
 								  mode);
-				} else if (gi2c->dbg_buf_ptr) {
-					gi2c->dbg_buf_ptr[i].virt_buf =
-								(void *)dma_buf;
-					gi2c->dbg_buf_ptr[i].map_buf =
-								(void *)&tx_dma;
 				}
 			}
 			if (mode == FIFO_MODE) /* Get FIFO IRQ */
