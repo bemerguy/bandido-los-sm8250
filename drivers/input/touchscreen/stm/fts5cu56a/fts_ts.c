@@ -312,6 +312,7 @@ int fts_write_reg(struct fts_ts_info *info,
 	int ret;
 	int retry = FTS_TS_I2C_RETRY_CNT;
 	u8 *buff;
+	bool dyn_alloc = unlikely(num_com > sizeof(info->i2c_data_buf));
 
 	if (!info->resume_done.done) {
 		ret = wait_for_completion_interruptible_timeout(&info->resume_done, msecs_to_jiffies(500));
@@ -334,16 +335,21 @@ int fts_write_reg(struct fts_ts_info *info,
 	}
 #endif
 
-	buff = kzalloc(num_com, GFP_KERNEL);
-	if (!buff)
-		return -ENOMEM;
-	memcpy(buff, reg, num_com);
+	if (dyn_alloc) {
+		buff = kzalloc(num_com, GFP_KERNEL);
+		if (!buff)
+			return -ENOMEM;
+	}
 
-	mutex_lock(&info->i2c_mutex);
+	rt_mutex_lock(&info->i2c_mutex);
+
+	if (!dyn_alloc)
+		buff = info->i2c_data_buf;
+	memcpy(buff, reg, num_com);
 
 	xfer_msg[0].addr = info->client->addr;
 	xfer_msg[0].len = num_com;
-	xfer_msg[0].flags = 0;
+	xfer_msg[0].flags = I2C_M_DMA_SAFE;
 	xfer_msg[0].buf = buff;
 
 	do {
@@ -359,7 +365,17 @@ int fts_write_reg(struct fts_ts_info *info,
 		}
 	} while (--retry > 0);
 
-	mutex_unlock(&info->i2c_mutex);
+	if (info->debug_string & FTS_DEBUG_PRINT_I2C_WRITE_CMD) {
+		int i;
+
+		pr_info("sec_input: i2c_cmd: W: ");
+		for (i = 0; i < num_com; i++)
+			pr_cont("%02X ", buff[i]);
+		pr_cont("\n");
+
+	}
+
+	rt_mutex_unlock(&info->i2c_mutex);
 
 	if (retry == 0) {
 		input_err(true, &info->client->dev, "%s: I2C read over retry limit\n", __func__);
@@ -373,17 +389,8 @@ int fts_write_reg(struct fts_ts_info *info,
 #endif
 	}
 
-	if (info->debug_string & FTS_DEBUG_PRINT_I2C_WRITE_CMD) {
-		int i;
-
-		pr_info("sec_input: i2c_cmd: W: ");
-		for (i = 0; i < num_com; i++)
-			pr_cont("%02X ", buff[i]);
-		pr_cont("\n");
-
-	}
-
-	kfree(buff);
+	if (dyn_alloc)
+		kfree(buff);
 
 	return ret;
 
@@ -399,6 +406,8 @@ int fts_read_reg(struct fts_ts_info *info, u8 *reg, int cnum,
 	int retry = FTS_TS_I2C_RETRY_CNT;
 	u8 *buff;
 	u8 *msg_buff;
+	bool dyn_cmd = unlikely(cnum > sizeof(info->i2c_cmd_buf));
+	bool dyn_data = unlikely(num > sizeof(info->i2c_data_buf));
 
 	if (!info->resume_done.done) {
 		ret = wait_for_completion_interruptible_timeout(&info->resume_done, msecs_to_jiffies(500));
@@ -421,28 +430,38 @@ int fts_read_reg(struct fts_ts_info *info, u8 *reg, int cnum,
 	}
 #endif
 
-	msg_buff = kzalloc(cnum, GFP_KERNEL);
-	if (!msg_buff)
-		return -ENOMEM;
+	if (dyn_cmd) {
+		msg_buff = kzalloc(cnum, GFP_KERNEL);
+		if (!msg_buff)
+			return -ENOMEM;
+	}
+
+	if (dyn_data) {
+		buff = kzalloc(num, GFP_KERNEL);
+		if (!buff) {
+			if (dyn_cmd)
+				kfree(msg_buff);
+			return -ENOMEM;
+		}
+	}
+
+	rt_mutex_lock(&info->i2c_mutex);
+
+	if (!dyn_cmd)
+		msg_buff = info->i2c_cmd_buf;
+	if (!dyn_data)
+		buff = info->i2c_data_buf;
 
 	memcpy(msg_buff, reg, cnum);
 
-	buff = kzalloc(num, GFP_KERNEL);
-	if (!buff) {
-		kfree(msg_buff);
-		return -ENOMEM;
-	}
-
-	mutex_lock(&info->i2c_mutex);
-
 	xfer_msg[0].addr = info->client->addr;
 	xfer_msg[0].len = cnum;
-	xfer_msg[0].flags = 0;
+	xfer_msg[0].flags = I2C_M_DMA_SAFE;
 	xfer_msg[0].buf = msg_buff;
 
 	xfer_msg[1].addr = info->client->addr;
 	xfer_msg[1].len = num;
-	xfer_msg[1].flags = I2C_M_RD;
+	xfer_msg[1].flags = I2C_M_RD | I2C_M_DMA_SAFE;
 	xfer_msg[1].buf = buff;
 
 	do {
@@ -458,19 +477,6 @@ int fts_read_reg(struct fts_ts_info *info, u8 *reg, int cnum,
 		}
 	} while (--retry > 0);
 
-	mutex_unlock(&info->i2c_mutex);
-
-	if (retry == 0) {
-		input_err(true, &info->client->dev, "%s: I2C read over retry limit\n", __func__);
-
-		if (info->debug_string & FTS_DEBUG_SEND_UEVENT)
-			sec_cmd_send_event_to_user(&info->sec, NULL, "RESULT=I2C");
-#ifdef USE_POR_AFTER_I2C_RETRY
-		if (info->probe_done && !info->reset_is_on_going)
-			schedule_delayed_work(&info->reset_work, msecs_to_jiffies(10));
-#endif
-	}
-
 	if (info->debug_string & FTS_DEBUG_PRINT_I2C_READ_CMD) {
 		int i;
 
@@ -484,9 +490,28 @@ int fts_read_reg(struct fts_ts_info *info, u8 *reg, int cnum,
 
 	}
 
-	memcpy(buf, buff, num);
-	kfree(msg_buff);
-	kfree(buff);
+	if (ret >= 0)
+		memcpy(buf, buff, num);
+	else
+		memset(buf, 0, num);
+
+	rt_mutex_unlock(&info->i2c_mutex);
+
+	if (retry == 0) {
+		input_err(true, &info->client->dev, "%s: I2C read over retry limit\n", __func__);
+
+		if (info->debug_string & FTS_DEBUG_SEND_UEVENT)
+			sec_cmd_send_event_to_user(&info->sec, NULL, "RESULT=I2C");
+#ifdef USE_POR_AFTER_I2C_RETRY
+		if (info->probe_done && !info->reset_is_on_going)
+			schedule_delayed_work(&info->reset_work, msecs_to_jiffies(10));
+#endif
+	}
+
+	if (dyn_cmd)
+		kfree(msg_buff);
+	if (dyn_data)
+		kfree(buff);
 
 	return ret;
 
@@ -2305,11 +2330,11 @@ static irqreturn_t fts_interrupt_handler(int irq, void *handle)
 		/* run lpm interrupt handler */
 	}
 
-	mutex_lock(&info->eventlock);
+	rt_mutex_lock(&info->eventlock);
 
 	ret = fts_event_handler_type_b(info);
 
-	mutex_unlock(&info->eventlock);
+	rt_mutex_unlock(&info->eventlock);
 
 	return IRQ_HANDLED;
 }
@@ -2324,7 +2349,8 @@ int fts_irq_enable(struct fts_ts_info *info,
 			return retval;
 
 		retval = request_threaded_irq(info->irq, NULL,
-				fts_interrupt_handler, IRQF_TRIGGER_LOW | IRQF_ONESHOT,
+				fts_interrupt_handler,
+				IRQF_TRIGGER_LOW | IRQF_ONESHOT | IRQF_HIGHPRI,
 				FTS_TS_DRV_NAME, info);
 		if (retval < 0) {
 			input_err(true, &info->client->dev,
@@ -3047,9 +3073,9 @@ static int fts_probe(struct i2c_client *client, const struct i2c_device_id *idp)
 	}
 
 	mutex_init(&info->device_mutex);
-	mutex_init(&info->i2c_mutex);
+	rt_mutex_init(&info->i2c_mutex);
 	mutex_init(&info->irq_mutex);
-	mutex_init(&info->eventlock);
+	rt_mutex_init(&info->eventlock);
 	mutex_init(&info->status_mutex);
 	mutex_init(&info->wait_for);
 #if defined(CONFIG_INPUT_SEC_SECURE_TOUCH)
@@ -3281,7 +3307,8 @@ err_fts_init:
 	mutex_destroy(&info->st_lock);
 #endif
 	mutex_destroy(&info->device_mutex);
-	mutex_destroy(&info->i2c_mutex);
+	rt_mutex_destroy(&info->i2c_mutex);
+	rt_mutex_destroy(&info->eventlock);
 	mutex_destroy(&info->status_mutex);
 	if (info->board->support_ear_detect) {
 		if (info->input_dev_proximity)
@@ -3710,9 +3737,9 @@ out:
 
 void fts_locked_release_all_finger(struct fts_ts_info *info)
 {
-	mutex_lock(&info->eventlock);
+	rt_mutex_lock(&info->eventlock);
 	fts_release_all_finger(info);
-	mutex_unlock(&info->eventlock);
+	rt_mutex_unlock(&info->eventlock);
 };
 
 void fts_release_all_finger(struct fts_ts_info *info)

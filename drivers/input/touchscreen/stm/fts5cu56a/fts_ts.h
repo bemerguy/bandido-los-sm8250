@@ -2,6 +2,8 @@
 #define _LINUX_FTS_TS_H_
 
 #include <linux/device.h>
+#include <linux/cache.h>
+#include <linux/rtmutex.h>
 #include <linux/input/sec_cmd.h>
 #include <linux/wakelock.h>
 #include <linux/vmalloc.h>
@@ -920,10 +922,10 @@ struct fts_ts_info {
 	struct sec_touch_driver *ss_drv;
 	struct mutex st_lock;
 #endif
-	struct mutex i2c_mutex;
+	struct rt_mutex i2c_mutex;
 	struct mutex irq_mutex;
 	struct mutex device_mutex;
-	struct mutex eventlock;
+	struct rt_mutex eventlock;
 	struct mutex status_mutex;
 	struct mutex wait_for;
 	struct mutex sponge_mutex;
@@ -1027,6 +1029,8 @@ struct fts_ts_info {
 	int (*fts_read_from_sponge)(struct fts_ts_info *info, u16 offset, u8 *data, int length);
 	int (*fts_write_to_sponge)(struct fts_ts_info *info, u16 offset, u8 *data, int length);
 #endif
+	u8 i2c_cmd_buf[64] ____cacheline_aligned;
+	u8 i2c_data_buf[512] ____cacheline_aligned;
 };
 
 int fts_fw_update_on_probe(struct fts_ts_info *info);
