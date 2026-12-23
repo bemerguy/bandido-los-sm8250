@@ -4912,7 +4912,8 @@ static struct dsi_cmd_desc DSI0_HMT_COLOR_TEMP_6500K_MDNIE[] = {
 	{{0, MIPI_DSI_DCS_LONG_WRITE, 0, 0, 0, sizeof(level_0_key_off), level_0_key_off, 0, NULL}, true, 0},
 };
 
-/* BandidOS: outdoor column = Samsung's own sunlight tables (HBM_CE in Adaptive, HBM_CE_D65 otherwise) */
+/* BandidOS: outdoor column = Samsung's own sunlight tables (HBM_CE in Adaptive, HBM_CE_D65 otherwise),
+ * game rows = UI row, so per-app scenarios and LiveDisplay outdoor mode always have a table */
 static struct dsi_cmd_desc *mdnie_tune_value_dsi0[MAX_APP_MODE][MAX_MODE][MAX_OUTDOOR_MODE] = {
 	/*
 		DYNAMIC_MODE
@@ -5023,30 +5024,30 @@ static struct dsi_cmd_desc *mdnie_tune_value_dsi0[MAX_APP_MODE][MAX_MODE][MAX_OU
 	},
 	// GAME_LOW_APP
 	{
+		{DSI0_UI_DYNAMIC_MDNIE,	DSI0_HBM_CE_D65_MDNIE},
 		{NULL,	NULL},
 		{NULL,	NULL},
-		{NULL,	NULL},
-		{NULL,	NULL},
-		{NULL,	NULL},
-		{NULL,	NULL},
+		{DSI0_UI_VICE_MDNIE,	DSI0_HBM_CE_D65_MDNIE},
+		{DSI0_UI_AUTO_MDNIE,	DSI0_HBM_CE_MDNIE},
+		{DSI0_EBOOK_AUTO_MDNIE,	DSI0_HBM_CE_D65_MDNIE},
 	},
 	// GAME_MID_APP
 	{
+		{DSI0_UI_DYNAMIC_MDNIE,	DSI0_HBM_CE_D65_MDNIE},
 		{NULL,	NULL},
 		{NULL,	NULL},
-		{NULL,	NULL},
-		{NULL,	NULL},
-		{NULL,	NULL},
-		{NULL,	NULL},
+		{DSI0_UI_VICE_MDNIE,	DSI0_HBM_CE_D65_MDNIE},
+		{DSI0_UI_AUTO_MDNIE,	DSI0_HBM_CE_MDNIE},
+		{DSI0_EBOOK_AUTO_MDNIE,	DSI0_HBM_CE_D65_MDNIE},
 	},
 	// GAME_HIGH_APP
 	{
+		{DSI0_UI_DYNAMIC_MDNIE,	DSI0_HBM_CE_D65_MDNIE},
 		{NULL,	NULL},
 		{NULL,	NULL},
-		{NULL,	NULL},
-		{NULL,	NULL},
-		{NULL,	NULL},
-		{NULL,	NULL},
+		{DSI0_UI_VICE_MDNIE,	DSI0_HBM_CE_D65_MDNIE},
+		{DSI0_UI_AUTO_MDNIE,	DSI0_HBM_CE_MDNIE},
+		{DSI0_EBOOK_AUTO_MDNIE,	DSI0_HBM_CE_D65_MDNIE},
 	},
 	// VIDEO_ENHANCER_APP
 	{
