@@ -174,8 +174,23 @@ static struct dsi_panel_cmd_set *__ss_vrr(struct samsung_display_driver_data *vd
 
 	if (cur_rr == 60) {
 		vrr_cmds->cmds[0].msg.tx_buf[1] = 0x00; /* 60 HZ */
+	} else if (cur_rr == 48) {
+		vrr_cmds->cmds[0].msg.tx_buf[1] = 0x01; /* 48 HZ (BandidOS) */
 	} else {
 		vrr_cmds->cmds[0].msg.tx_buf[1] = 0x08; /* 120 HZ */
+	}
+
+	/* BandidOS: 96 and 132 Hz are the 120 Hz mode with its frame period (F2 09-0A,
+	 * a 12-bit field, power-on 0x272) stretched 25 % or shortened 9 % */
+	if (cur_rr == 96) {
+		vrr_cmds->cmds[2].msg.tx_buf[1] = 0x30;
+		vrr_cmds->cmds[2].msg.tx_buf[2] = 0xE4;
+	} else if (cur_rr == 132) {
+		vrr_cmds->cmds[2].msg.tx_buf[1] = 0x23;
+		vrr_cmds->cmds[2].msg.tx_buf[2] = 0xA4;
+	} else {
+		vrr_cmds->cmds[2].msg.tx_buf[1] = 0x27;
+		vrr_cmds->cmds[2].msg.tx_buf[2] = 0x24;
 	}
 
 	LCD_INFO("VRR: (cur: %d%s, adj: %d%s)\n",
