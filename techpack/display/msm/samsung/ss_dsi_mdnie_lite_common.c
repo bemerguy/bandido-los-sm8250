@@ -85,6 +85,9 @@ char mdnie_light_notification_name[][NAME_STRING_MAX] = {
 	"LIGHT_NOTIFICATION_ON"
 };
 
+/* BandidOS: last mDNIe table sent to the panel, for the bandidos_poke node */
+static struct dsi_cmd_desc *bandidos_last_tune;
+
 /* send_dsi_tcon_mdnie_register():
  * tx mdnie packet to panel wich vdd is included.
  */
@@ -112,6 +115,8 @@ static void send_dsi_tcon_mdnie_register(struct samsung_display_driver_data *vdd
 			mdnie_data->dsi_white_balanced_r, mdnie_data->dsi_white_balanced_g,
 			mdnie_data->dsi_white_balanced_b,
 			tune->color_lens_enable, tune->color_lens_color, tune->color_lens_level);
+
+	bandidos_last_tune = tune_data_dsi;
 
 	pcmds = ss_get_cmds(vdd, TX_MDNIE_TUNE);
 	pcmds->cmds = tune_data_dsi;
@@ -1323,6 +1328,126 @@ static DEVICE_ATTR(hdr, 0664, hdr_show, hdr_store);
 static DEVICE_ATTR(light_notification, 0664, light_notification_show, light_notification_store);
 static DEVICE_ATTR(afc, 0664, afc_show, afc_store);
 static DEVICE_ATTR(cabc, 0664, cabc_show, cabc_store);
+
+/*
+ * BandidOS panel experiments (root only):
+ *   cat bandidos_poke              current table, one packet per line, in hex
+ *   echo "set S O V" > bandidos_poke   byte O of packet S of the current table = V, resend
+ *                                       (patches the table in RAM until reboot)
+ *   echo "raw 5d 06 00 ..; b0 00 a0 62; 62 .." > bandidos_poke
+ *                                       send these packets once, inside the same key/multi
+ *                                       command wrapper as the tables
+ */
+#define BANDIDOS_RAW_PKTS	8
+#define BANDIDOS_RAW_LEN	128
+
+static ssize_t bandidos_poke_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct samsung_display_driver_data *vdd = dev_get_drvdata(dev);
+	struct dsi_cmd_desc *t = bandidos_last_tune;
+	int i, j, n, pos = 0;
+
+	if (!vdd || !t)
+		return 0;
+
+	n = vdd->mdnie.mdnie_data->dsi_bypass_mdnie_size;
+	for (i = 0; i < n; i++) {
+		const u8 *b = t[i].msg.tx_buf;
+
+		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "%2d:", i);
+		for (j = 0; j < t[i].msg.tx_len; j++)
+			pos += scnprintf(buf + pos, PAGE_SIZE - pos, " %02x", b[j]);
+		pos += scnprintf(buf + pos, PAGE_SIZE - pos, "\n");
+	}
+	return pos;
+}
+
+static int bandidos_poke_raw(struct samsung_display_driver_data *vdd, char *s)
+{
+	static struct dsi_cmd_desc cmds[BANDIDOS_RAW_PKTS + 8];
+	static u8 data[BANDIDOS_RAW_PKTS][BANDIDOS_RAW_LEN];
+	struct dsi_cmd_desc *t = bandidos_last_tune;
+	struct dsi_panel_cmd_set *pcmds;
+	int n = vdd->mdnie.mdnie_data->dsi_bypass_mdnie_size;
+	int pkts = 0, count = 0, i;
+	char *pkt, *tok;
+
+	/* tables are: 4 wrapper packets, the data packets, 4 wrapper packets */
+	if (!t || n < 9)
+		return -ENODEV;
+
+	while ((pkt = strsep(&s, ";")) && pkts < BANDIDOS_RAW_PKTS) {
+		int len = 0;
+
+		while ((tok = strsep(&pkt, " \t\n")) && len < BANDIDOS_RAW_LEN) {
+			if (!*tok)
+				continue;
+			if (kstrtou8(tok, 16, &data[pkts][len]))
+				return -EINVAL;
+			len++;
+		}
+		if (!len)
+			continue;
+		cmds[4 + pkts] = t[4];
+		cmds[4 + pkts].msg.tx_buf = data[pkts];
+		cmds[4 + pkts].msg.tx_len = len;
+		pkts++;
+	}
+	if (!pkts)
+		return -EINVAL;
+
+	for (i = 0; i < 4; i++)
+		cmds[i] = t[i];
+	count = 4 + pkts;
+	for (i = n - 4; i < n; i++)
+		cmds[count++] = t[i];
+	for (i = 0; i < count; i++)
+		cmds[i].last_command = true;
+
+	pcmds = ss_get_cmds(vdd, TX_MDNIE_TUNE);
+	pcmds->cmds = cmds;
+	pcmds->count = count;
+	pcmds->state = DSI_CMD_SET_STATE_HS;
+	ss_send_cmd(vdd, TX_MDNIE_TUNE);
+	return 0;
+}
+
+static ssize_t bandidos_poke_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t size)
+{
+	struct samsung_display_driver_data *vdd = dev_get_drvdata(dev);
+	struct dsi_cmd_desc *t = bandidos_last_tune;
+	unsigned int step, off, val;
+	char *copy;
+	int ret = size;
+
+	if (!vdd)
+		return size;
+	if (!ss_is_ready_to_send_cmd(vdd))
+		return -EBUSY;
+
+	if (sscanf(buf, "set %u %i %i", &step, &off, &val) == 3) {
+		if (!t || step >= vdd->mdnie.mdnie_data->dsi_bypass_mdnie_size ||
+				off >= t[step].msg.tx_len || val > 0xff)
+			return -EINVAL;
+		((u8 *)t[step].msg.tx_buf)[off] = val;
+		update_dsi_tcon_mdnie_register(vdd);
+		return size;
+	}
+
+	if (strncmp(buf, "raw ", 4))
+		return -EINVAL;
+	copy = kstrndup(buf + 4, size - 4, GFP_KERNEL);
+	if (!copy)
+		return -ENOMEM;
+	if (bandidos_poke_raw(vdd, copy))
+		ret = -EINVAL;
+	kfree(copy);
+	return ret;
+}
+
+static DEVICE_ATTR(bandidos_poke, 0600, bandidos_poke_show, bandidos_poke_store);
 static DEVICE_ATTR(hmt_color_temperature, 0664, hmt_color_temperature_show, hmt_color_temperature_store);
 
 #define MDNIE_WOFS_ORG_PATH ("/efs/FactoryApp/mdnie")
@@ -1535,6 +1660,10 @@ void create_tcon_mdnie_node(struct samsung_display_driver_data *vdd)
 	if (vdd->support_cabc)
 		if (device_create_file(tune_mdnie_dev, &dev_attr_cabc) < 0)
 			DPRINT("Failed to create device file(%s)!\n", dev_attr_cabc.attr.name);
+
+	/* BandidOS panel experiments */
+	if (device_create_file(tune_mdnie_dev, &dev_attr_bandidos_poke) < 0)
+		DPRINT("Failed to create device file(%s)!\n", dev_attr_bandidos_poke.attr.name);
 }
 
 struct mdnie_lite_tun_type *init_dsi_tcon_mdnie_class(struct samsung_display_driver_data *vdd)
