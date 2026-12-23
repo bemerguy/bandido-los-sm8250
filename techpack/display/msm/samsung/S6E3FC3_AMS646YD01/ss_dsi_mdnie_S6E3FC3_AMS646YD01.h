@@ -4806,6 +4806,51 @@ static struct dsi_cmd_desc DSI0_UI_DYNAMIC_MDNIE[] = {
 	{{0, MIPI_DSI_DCS_LONG_WRITE, 0, 0, 0, sizeof(level_1_key_off), level_1_key_off, 0, NULL}, true, 0},
 	{{0, MIPI_DSI_DCS_LONG_WRITE, 0, 0, 0, sizeof(level_0_key_off), level_0_key_off, 0, NULL}, true, 0},
 };
+/* BandidOS "Vice City": Dynamic with a neon pink/cyan/sunset colour LUT (MOVIE_MODE slot) */
+static char DSI0_UI_VICE_MDNIE_2[] = {
+	0x62, // CRC
+	0x00, // crc_bypass
+	0xff, // crc_lut_mode1_rr
+	0x00, // crc_lut_mode1_rg
+	0x3c, // crc_lut_mode1_rb
+	0x00, // crc_lut_mode1_gr
+	0xe1, // crc_lut_mode1_gg
+	0x82, // crc_lut_mode1_gb
+	0x32, // crc_lut_mode1_br
+	0x00, // crc_lut_mode1_bg
+	0xff, // crc_lut_mode1_bb
+	0x00, // crc_lut_mode1_cr
+	0xf0, // crc_lut_mode1_cg
+	0xff, // crc_lut_mode1_cb
+	0xff, // crc_lut_mode1_mr
+	0x00, // crc_lut_mode1_mg
+	0xbe, // crc_lut_mode1_mb
+	0xff, // crc_lut_mode1_yr
+	0xbe, // crc_lut_mode1_yg
+	0x46, // crc_lut_mode1_yb
+	0xff, // crc_lut_mode1_wr
+	0xf4, // crc_lut_mode1_wg
+	0xf0, // crc_lut_mode1_wb
+	0xff, // crc_lut_mode2_rr_temp
+	0x00, // crc_lut_mode2_rg_temp
+	0x00, // crc_lut_mode2_rb_temp
+};
+
+static struct dsi_cmd_desc DSI0_UI_VICE_MDNIE[] = {
+	{{0, MIPI_DSI_DCS_LONG_WRITE, 0, 0, 0, sizeof(level_0_key_on), level_0_key_on, 0, NULL}, false, 0},
+	{{0, MIPI_DSI_DCS_LONG_WRITE, 0, 0, 0, sizeof(level_1_key_on), level_1_key_on, 0, NULL}, false, 0},
+	{{0, MIPI_DSI_DCS_LONG_WRITE, 0, 0, 0, sizeof(multi_cmd_on), multi_cmd_on, 0, NULL}, false, 0},
+	{{0, MIPI_DSI_DCS_LONG_WRITE, 0, 0, 0, sizeof(multi_cmd_dummy), multi_cmd_dummy, 0, NULL}, false, 0},
+	{{0, MIPI_DSI_DCS_LONG_WRITE, 0, 0, 0, sizeof(DSI0_UI_DYNAMIC_MDNIE_1), DSI0_UI_DYNAMIC_MDNIE_1, 0, NULL}, false, 0},
+	{{0, MIPI_DSI_DCS_LONG_WRITE, 0, 0, 0, sizeof(DSI0_UI_VICE_MDNIE_2), DSI0_UI_VICE_MDNIE_2, 0, NULL}, false, 0},
+	{{0, MIPI_DSI_DCS_LONG_WRITE, 0, 0, 0, sizeof(DSI0_UI_DYNAMIC_MDNIE_3), DSI0_UI_DYNAMIC_MDNIE_3, 0, NULL}, false, 0},
+	{{0, MIPI_DSI_DCS_LONG_WRITE, 0, 0, 0, sizeof(DSI0_UI_DYNAMIC_MDNIE_4), DSI0_UI_DYNAMIC_MDNIE_4, 0, NULL}, false, 0},
+	{{0, MIPI_DSI_DCS_LONG_WRITE, 0, 0, 0, sizeof(multi_cmd_off), multi_cmd_off, 0, NULL}, false, 20},
+	{{0, MIPI_DSI_DCS_LONG_WRITE, 0, 0, 0, sizeof(multi_cmd_dummy), multi_cmd_dummy, 0, NULL}, false, 0},
+	{{0, MIPI_DSI_DCS_LONG_WRITE, 0, 0, 0, sizeof(level_1_key_off), level_1_key_off, 0, NULL}, true, 0},
+	{{0, MIPI_DSI_DCS_LONG_WRITE, 0, 0, 0, sizeof(level_0_key_off), level_0_key_off, 0, NULL}, true, 0},
+};
+
 
 static struct dsi_cmd_desc DSI0_UI_AUTO_MDNIE[] = {
 	{{0, MIPI_DSI_DCS_LONG_WRITE, 0, 0, 0, sizeof(level_0_key_on), level_0_key_on, 0, NULL}, false, 0},
@@ -4881,7 +4926,7 @@ static struct dsi_cmd_desc *mdnie_tune_value_dsi0[MAX_APP_MODE][MAX_MODE][MAX_OU
 		{DSI0_UI_DYNAMIC_MDNIE,	NULL},
 		{NULL,	NULL},
 		{NULL,	NULL},
-		{NULL,	NULL},
+		{DSI0_UI_VICE_MDNIE,	NULL},
 		{DSI0_UI_AUTO_MDNIE,	NULL},
 		{DSI0_EBOOK_AUTO_MDNIE,	NULL},
 	},
@@ -4890,9 +4935,9 @@ static struct dsi_cmd_desc *mdnie_tune_value_dsi0[MAX_APP_MODE][MAX_MODE][MAX_OU
 		{DSI0_UI_DYNAMIC_MDNIE,	NULL},
 		{NULL,	NULL},
 		{NULL,	NULL},
-		{NULL,	NULL},
+		{DSI0_UI_VICE_MDNIE,	NULL},
 		{DSI0_GALLERY_AUTO_MDNIE,	NULL},
-		{DSI0_EBOOK_AUTO_MDNIE, NULL},
+		{DSI0_EBOOK_AUTO_MDNIE,	NULL},
 	},
 	/* VIDEO_WARM_APP*/
 	{
@@ -4917,7 +4962,7 @@ static struct dsi_cmd_desc *mdnie_tune_value_dsi0[MAX_APP_MODE][MAX_MODE][MAX_OU
 		{DSI0_UI_DYNAMIC_MDNIE,	NULL},
 		{NULL,	NULL},
 		{NULL,	NULL},
-		{NULL,	NULL},
+		{DSI0_UI_VICE_MDNIE,	NULL},
 		{DSI0_GALLERY_AUTO_MDNIE,	NULL},
 		{DSI0_EBOOK_AUTO_MDNIE,	NULL},
 	},
@@ -4935,7 +4980,7 @@ static struct dsi_cmd_desc *mdnie_tune_value_dsi0[MAX_APP_MODE][MAX_MODE][MAX_OU
 		{DSI0_UI_DYNAMIC_MDNIE,	NULL},
 		{NULL,	NULL},
 		{NULL,	NULL},
-		{NULL,	NULL},
+		{DSI0_UI_VICE_MDNIE,	NULL},
 		{DSI0_GALLERY_AUTO_MDNIE,	NULL},
 		{DSI0_EBOOK_AUTO_MDNIE,	NULL},
 	},
@@ -4953,7 +4998,7 @@ static struct dsi_cmd_desc *mdnie_tune_value_dsi0[MAX_APP_MODE][MAX_MODE][MAX_OU
 		{DSI0_UI_DYNAMIC_MDNIE,	NULL},
 		{NULL,	NULL},
 		{NULL,	NULL},
-		{NULL,	NULL},
+		{DSI0_UI_VICE_MDNIE,	NULL},
 		{DSI0_GALLERY_AUTO_MDNIE,	NULL},
 		{DSI0_EBOOK_AUTO_MDNIE,	NULL},
 	},
@@ -4962,7 +5007,7 @@ static struct dsi_cmd_desc *mdnie_tune_value_dsi0[MAX_APP_MODE][MAX_MODE][MAX_OU
 		{DSI0_UI_DYNAMIC_MDNIE,	NULL},
 		{NULL,	NULL},
 		{NULL,	NULL},
-		{NULL,	NULL},
+		{DSI0_UI_VICE_MDNIE,	NULL},
 		{DSI0_EBOOK_AUTO_MDNIE,	NULL},
 		{DSI0_EBOOK_AUTO_MDNIE,	NULL},
 	},
@@ -4971,7 +5016,7 @@ static struct dsi_cmd_desc *mdnie_tune_value_dsi0[MAX_APP_MODE][MAX_MODE][MAX_OU
 		{DSI0_UI_DYNAMIC_MDNIE,	NULL},
 		{NULL,	NULL},
 		{NULL,	NULL},
-		{NULL,	NULL},
+		{DSI0_UI_VICE_MDNIE,	NULL},
 		{DSI0_UI_AUTO_MDNIE,	NULL},
 		{DSI0_EBOOK_AUTO_MDNIE,	NULL},
 	},
@@ -5025,7 +5070,7 @@ static struct dsi_cmd_desc *mdnie_tune_value_dsi0[MAX_APP_MODE][MAX_MODE][MAX_OU
 		{DSI0_UI_DYNAMIC_MDNIE,	NULL},
 		{NULL,	NULL},
 		{NULL,	NULL},
-		{NULL,	NULL},
+		{DSI0_UI_VICE_MDNIE,	NULL},
 		{DSI0_GALLERY_AUTO_MDNIE,	NULL},
 		{DSI0_EBOOK_AUTO_MDNIE,	NULL},
 	},
