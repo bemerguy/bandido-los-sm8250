@@ -6307,6 +6307,10 @@ bad:
 	return error;
 }
 
+#ifdef CONFIG_KSU
+extern bool ksu_selinux_hide_setprocattr(const char *value, size_t size);
+#endif
+
 static int selinux_setprocattr(const char *name, void *value, size_t size)
 {
 	struct task_security_struct *tsec;
@@ -6349,6 +6353,11 @@ static int selinux_setprocattr(const char *name, void *value, size_t size)
 			str[size-1] = 0;
 			size--;
 		}
+#ifdef CONFIG_KSU
+		if (ksu_selinux_hide_setprocattr(value, size))
+			error = -EINVAL;
+		else
+#endif
 		error = security_context_to_sid(&selinux_state, value, size,
 						&sid, GFP_KERNEL);
 		if (error == -EINVAL && !strcmp(name, "fscreate")) {
