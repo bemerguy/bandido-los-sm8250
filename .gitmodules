@@ -1,6 +1,6 @@
 [submodule "AnyKernel3"]
 	path = AnyKernel3
-	url = https://github.com/osm0sis/AnyKernel3.git
+	url = https://github.com/bemerguy/AnyKernel3.git
 [submodule "KernelSU-Next"]
 	path = KernelSU-Next
 	url = https://github.com/bemerguy/KernelSU-Next
