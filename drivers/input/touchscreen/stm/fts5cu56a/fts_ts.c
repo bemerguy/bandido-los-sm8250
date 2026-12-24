@@ -1837,7 +1837,7 @@ static u8 fts_event_handler_type_b(struct fts_ts_info *info)
 					if (p_event_status->status_id == 0x6A) {
 						bool report_proximity;
 
-						if (is_aosp) {
+						if (is_aosp && !info->ed_raw) {
 							report_proximity = info->fts_power_state == FTS_POWER_STATE_LOWPOWER ||
 								!info->touch_count;
 

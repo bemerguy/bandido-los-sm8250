@@ -843,6 +843,7 @@ struct zt_ts_info {
 	long prox_power_off;
 
 	u8 ed_enable;
+	bool ed_raw;
 	int pocket_enable;
 	u16 hover_event; /* keystring for protos */
 	u16 store_reg_data;
@@ -3621,7 +3622,7 @@ static irqreturn_t zt_touch_work(int irq, void *data)
 
 			bool report_proximity;
 
-			if (!is_aosp)
+			if (!is_aosp || info->ed_raw)
 				report_proximity = true;
 			else {
 				report_proximity = info->lpm_mode == 1 || !info->finger_cnt1;
@@ -7885,7 +7886,15 @@ static void ear_detect_enable(void *device_data)
 		snprintf(buff, sizeof(buff), "%s", "NG");
 		sec->cmd_state = SEC_CMD_STATUS_FAIL;
 	} else {
-		if ((info->lpm_mode == 1) || !is_aosp)
+		/*
+		 * The Samsung sensor HAL of older AOSP ROMs only sends 0 or 1 and
+		 * needs the hover mode forced and the levels converted. ProToS
+		 * (LineageOS 24) sends 3 itself and expects the raw levels.
+		 */
+		if (sec->cmd_param[0] == 3)
+			info->ed_raw = true;
+
+		if ((info->lpm_mode == 1) || !is_aosp || info->ed_raw)
 			info->ed_enable = sec->cmd_param[0];
 		else
 			info->ed_enable = sec->cmd_param[0] != 0 ? 3 : 0;

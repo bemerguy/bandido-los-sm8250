@@ -989,6 +989,7 @@ struct fts_ts_info {
 	bool rear_selfie_mode;
 
 	u8 ed_enable;
+	bool ed_raw;
 	u8 hover_event;
 
 	u8 pocket_mode;

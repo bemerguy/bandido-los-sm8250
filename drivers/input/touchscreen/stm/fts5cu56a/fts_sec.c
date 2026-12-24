@@ -7448,7 +7448,15 @@ static void ear_detect_enable(void *device_data)
 		snprintf(buff, sizeof(buff), "NG");
 		sec->cmd_state = SEC_CMD_STATUS_FAIL;
 	} else {
-		if (info->fts_power_state == FTS_POWER_STATE_LOWPOWER || !is_aosp)
+		/*
+		 * The Samsung sensor HAL of older AOSP ROMs only sends 0 or 1 and
+		 * needs the hover mode forced and the levels converted. ProToS
+		 * (LineageOS 24) sends 3 itself and expects the raw levels.
+		 */
+		if (sec->cmd_param[0] == 3)
+			info->ed_raw = true;
+
+		if (info->fts_power_state == FTS_POWER_STATE_LOWPOWER || !is_aosp || info->ed_raw)
 			info->ed_enable = sec->cmd_param[0];
 		else
 			info->ed_enable = sec->cmd_param[0] != 0 ? 3 : 0;
