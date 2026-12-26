@@ -86,6 +86,12 @@ void tcp_time_wait(struct sock *sk, int state, int timeo);
 /* Maximal number of window scale according to RFC1323 */
 #define TCP_MAX_WSCALE		14U
 
+/*
+ * Lowest value allowed for tcp_rmem[2]. Half of it is usable as window, so
+ * this is enough for 1 Gbit/s with a RTT of up to 268 ms.
+ */
+#define TCP_RMEM_MAX_FLOOR	(64 * 1024 * 1024)
+
 /* urg_data states */
 #define TCP_URG_VALID	0x0100
 #define TCP_URG_NOTYET	0x0200

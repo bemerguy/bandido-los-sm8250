@@ -62,6 +62,22 @@ static int tcp_min_rcvbuf = 4096;
 /* obsolete */
 static int sysctl_tcp_low_latency __read_mostly;
 
+/*
+ * Android writes tcp_rmem on every network change, with a maximum that is too
+ * small for fast and distant servers. Keep our maximum as the lowest one.
+ */
+static int proc_tcp_rmem(struct ctl_table *table, int write,
+			 void __user *buffer, size_t *lenp, loff_t *ppos)
+{
+	int *rmem = table->data;
+	int ret = proc_dointvec_minmax(table, write, buffer, lenp, ppos);
+
+	if (write && rmem[2] < TCP_RMEM_MAX_FLOOR)
+		rmem[2] = TCP_RMEM_MAX_FLOOR;
+
+	return ret;
+}
+
 /* Update system visible IP port range */
 static void set_local_port_range(struct net *net, int range[2])
 {
@@ -1175,7 +1191,7 @@ static struct ctl_table ipv4_net_table[] = {
 		.data		= &init_net.ipv4.sysctl_tcp_rmem,
 		.maxlen		= sizeof(init_net.ipv4.sysctl_tcp_rmem),
 		.mode		= 0644,
-		.proc_handler	= proc_dointvec_minmax,
+		.proc_handler	= proc_tcp_rmem,
 		.extra1		= &tcp_min_rcvbuf,
 	},
 	{
