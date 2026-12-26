@@ -132,7 +132,7 @@ struct sde_plane {
 	bool revalidate;
 	bool xin_halt_forced_clk;
 
-	const struct drm_msm_pcc *pcc_cfg;
+	bool pcc_en;
 	uint32_t pcc_coeff[9];
 	struct sde_csc_cfg csc_cfg;
 	struct sde_csc_cfg csc_pcc_cfg;
@@ -1174,10 +1174,10 @@ static inline void _sde_plane_setup_csc(struct sde_plane *psde)
 	{ 0, value, 0, value, 0, value }, \
 	{ 0, value, 0, value, 0, value }
 
-static const struct drm_msm_pcc sde_identity_pcc_cfg = {
-	.r = { .r = PCC_ONE },
-	.g = { .g = PCC_ONE },
-	.b = { .b = PCC_ONE },
+static const uint32_t sde_identity_pcc_coeff[9] = {
+	PCC_ONE, 0, 0,
+	0, PCC_ONE, 0,
+	0, 0, PCC_ONE,
 };
 
 static const struct sde_csc_cfg sde_identity_csc_cfg = {
@@ -1258,7 +1258,7 @@ static inline void _sde_plane_setup_csc_pcc(struct sde_plane *psde)
 
 	psde->csc_pcc_ptr = NULL;
 
-	if (!psde->pcc_cfg)
+	if (!psde->pcc_en)
 		return;
 
 	if (!csc_ptr) {
@@ -3410,38 +3410,30 @@ static inline void _sde_plane_set_csc_pcc(struct sde_plane *psde,
 					  struct sde_plane_state *pstate,
 					  struct drm_crtc *crtc)
 {
-	const struct drm_msm_pcc *pcc_cfg = sde_cp_crtc_get_pcc_cfg(crtc);
 	struct sde_crtc_state *cstate = to_sde_crtc_state(crtc->state);
+	uint32_t coeff[9];
+	bool pcc_en = sde_cp_crtc_get_pcc_coeff(crtc, coeff);
 
-	if (is_aosp) {
-		if (!pcc_cfg && psde->fod_dim_alpha)
-			pcc_cfg = &sde_identity_pcc_cfg;
+	if (is_aosp && !pcc_en && psde->fod_dim_alpha) {
+		memcpy(coeff, sde_identity_pcc_coeff, sizeof(coeff));
+		pcc_en = true;
 	}
 
-	if (pcc_cfg == psde->pcc_cfg)
-		return;
-
+	/* color invert is applied by the DSPP PCC, not by the planes */
 	if (cstate->color_invert_on)
+		pcc_en = false;
+
+	/*
+	 * Compare the values and not the blob address: a new blob can reuse
+	 * the address of a freed one, leaving this plane with an old matrix.
+	 */
+	if (pcc_en == psde->pcc_en &&
+	    (!pcc_en || !memcmp(coeff, psde->pcc_coeff, sizeof(coeff))))
 		return;
 
-	psde->pcc_cfg = pcc_cfg;
-
-	if (pcc_cfg) {
-		unsigned int i = 0;
-
-#define set_coeff(m) \
-	psde->pcc_coeff[i++] = psde->pcc_cfg->m;
-
-		set_coeff(r.r);
-		set_coeff(r.g);
-		set_coeff(r.b);
-		set_coeff(g.r);
-		set_coeff(g.g);
-		set_coeff(g.b);
-		set_coeff(b.r);
-		set_coeff(b.g);
-		set_coeff(b.b);
-	}
+	psde->pcc_en = pcc_en;
+	if (pcc_en)
+		memcpy(psde->pcc_coeff, coeff, sizeof(coeff));
 
 	pstate->dirty |= SDE_PLANE_DIRTY_RECTS;
 }

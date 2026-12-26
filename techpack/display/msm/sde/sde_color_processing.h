@@ -219,5 +219,12 @@ void sde_cp_crtc_enable(struct drm_crtc *crtc);
  * @crtc:  Pointer to drm_crtc.
  */
 void sde_cp_crtc_disable(struct drm_crtc *crtc);
-const struct drm_msm_pcc *sde_cp_crtc_get_pcc_cfg(struct drm_crtc *crtc);
+
+/**
+ * sde_cp_crtc_get_pcc_coeff(): copy the linear PCC coefficients of the crtc.
+ * @crtc:  Pointer to drm_crtc.
+ * @coeff: Row-major 3x3 matrix, written only if a PCC config is set.
+ * Return: true if a PCC config is set
+ */
+bool sde_cp_crtc_get_pcc_coeff(struct drm_crtc *crtc, uint32_t coeff[9]);
 #endif /*_SDE_COLOR_PROCESSING_H */

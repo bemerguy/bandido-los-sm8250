@@ -4021,8 +4021,9 @@ void sde_cp_crtc_disable(struct drm_crtc *drm_crtc)
 	vfree(info);
 }
 
-const struct drm_msm_pcc *sde_cp_crtc_get_pcc_cfg(struct drm_crtc *drm_crtc)
+bool sde_cp_crtc_get_pcc_coeff(struct drm_crtc *drm_crtc, uint32_t coeff[9])
 {
+	const struct drm_msm_pcc *pcc;
 	struct drm_property_blob *blob = NULL;
 	struct sde_cp_node *prop_node = NULL;
 	struct sde_crtc *crtc;
@@ -4037,7 +4038,21 @@ const struct drm_msm_pcc *sde_cp_crtc_get_pcc_cfg(struct drm_crtc *drm_crtc)
 		}
 	}
 
+	/* the blob can be replaced and freed once the lock is released */
+	if (blob) {
+		pcc = blob->data;
+		coeff[0] = pcc->r.r;
+		coeff[1] = pcc->r.g;
+		coeff[2] = pcc->r.b;
+		coeff[3] = pcc->g.r;
+		coeff[4] = pcc->g.g;
+		coeff[5] = pcc->g.b;
+		coeff[6] = pcc->b.r;
+		coeff[7] = pcc->b.g;
+		coeff[8] = pcc->b.b;
+	}
+
 	mutex_unlock(&crtc->crtc_cp_lock);
 
-	return blob ? blob->data : NULL;
+	return blob;
 }
