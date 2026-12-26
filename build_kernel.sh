@@ -1,6 +1,9 @@
 #!/bin/bash
 #complete Bandido kernel build script with LTO support
 #the pgo support is unused right now
+#
+#usage: ./build_kernel.sh lto [noroot]
+#  noroot: disables KernelSU, SUSFS and NoMount
 
 unset LLVM
 #GCC SETUP
@@ -24,6 +27,9 @@ CLANG_TRIPLE=aarch64-linux-gnu
 CPU=$(($(nproc) - 1))
 DATE_START=$(date +"%s")
 IMAGE="out/arch/arm64/boot/Image.gz-dtb"
+
+VARIANT=""
+[[ " $* " == *" noroot "* ]] && VARIANT="noroot-"
 
 if [[ $1 != "flash" ]]; then
 	#Remove a previous kernel image
@@ -81,6 +87,14 @@ if [[ $1 != "flash" ]]; then
 		esac
 	fi
 
+	if [[ -n $VARIANT ]]; then
+		echo -e "\n################# NOROOT: KernelSU, SUSFS and NoMount disabled #################\n"
+		#both are "default y", so they must be explicitly unset. SUSFS depends on KSU
+		scripts/configcleaner "CONFIG_KSU
+			CONFIG_NOMOUNT"
+		echo -e "# CONFIG_KSU is not set\n# CONFIG_NOMOUNT is not set\n" >>out/.config
+	fi
+
 	make -j$CPU -C $(pwd) O=$(pwd)/out ARCH=arm64 CROSS_COMPILE=$BUILD_CROSS_COMPILE \
 		CLANG_TRIPLE=$CLANG_TRIPLE oldconfig
 
@@ -93,7 +107,7 @@ if [[ -f "$IMAGE" ]]; then
 	DATE_END=$(date +"%s")
 	DIFF=$(($DATE_END - $DATE_START))
 
-	KERNELZIP="bandido-$(date +"%Y%m%d%H%M").zip"
+	KERNELZIP="bandido-${VARIANT}$(date +"%Y%m%d%H%M").zip"
 
 	rm -f AnyKernel3/dtb* AnyKernel3/*Image* AnyKernel3/*.zip \
 		AnyKernel3/boot_template.img AnyKernel3/vbmeta_disabled.img >/dev/null 2>&1
