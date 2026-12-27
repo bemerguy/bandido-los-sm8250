@@ -3412,7 +3412,8 @@ static inline void _sde_plane_set_csc_pcc(struct sde_plane *psde,
 {
 	struct sde_crtc_state *cstate = to_sde_crtc_state(crtc->state);
 	uint32_t coeff[9];
-	bool pcc_en = sde_cp_crtc_get_pcc_coeff(crtc, coeff);
+	bool pcc_en = to_sde_crtc(crtc)->pcc_in_planes &&
+			sde_cp_crtc_get_pcc_coeff(crtc, coeff);
 
 	if (is_aosp && !pcc_en && psde->fod_dim_alpha) {
 		memcpy(coeff, sde_identity_pcc_coeff, sizeof(coeff));

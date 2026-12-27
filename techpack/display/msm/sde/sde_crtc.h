@@ -250,6 +250,7 @@ struct sde_crtc_misr_info {
  * @ds_reconfig   : force reconfiguration of the destination scaler block
  * @feature_list  : list of color processing features supported on a crtc
  * @active_list   : list of color processing features are active
+ * @pcc_in_planes : linear PCC is applied by the CSC of the planes, not the DSPP
  * @dirty_list    : list of color processing features are dirty
  * @ad_dirty      : list containing ad properties that are dirty
  * @ad_active     : list containing ad properties that are active
@@ -334,6 +335,7 @@ struct sde_crtc {
 
 	struct mutex crtc_lock;
 	struct mutex crtc_cp_lock;
+	bool pcc_in_planes;
 	struct mutex vblank_modeset_ctrl_lock;
 
 	atomic_t frame_pending;
@@ -440,6 +442,7 @@ struct sde_crtc_state {
 	struct sde_core_perf_params new_perf;
 	int secure_session;
 	bool color_invert_on;
+	bool fod_layer;
 	u8 fod_dim_alpha;
 };
 

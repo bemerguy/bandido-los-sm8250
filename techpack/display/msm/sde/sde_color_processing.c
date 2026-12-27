@@ -1458,8 +1458,10 @@ static void sde_cp_crtc_setfeature(struct sde_cp_node *prop_node,
 			pcc_cfg = blob->data;
 			if (pcc_cfg->r.c == 0 && pcc_cfg->b.c == 0 && pcc_cfg->g.c == 0) {
 				cstate->color_invert_on = false;
-				hw_cfg.payload = NULL;
-				hw_cfg.len = 0;
+				if (sde_crtc->pcc_in_planes) {
+					hw_cfg.payload = NULL;
+					hw_cfg.len = 0;
+				}
 			} else
 				cstate->color_invert_on = true;
 		}
@@ -1763,6 +1765,31 @@ static int sde_cp_crtc_set_pu_features(struct drm_crtc *crtc, bool *need_flush)
 	return 0;
 }
 
+/*
+ * The DSPP applies the PCC to the whole screen. The fingerprint layer must not
+ * get it, so while that layer is shown the planes apply it with their CSC.
+ * That is not used all the time because RECT_1 of the VIG pipes bypasses the
+ * CSC, which leaves one half of a split layer without the color matrix.
+ */
+static void sde_cp_crtc_update_pcc_location(struct sde_crtc *sde_crtc)
+{
+	struct sde_crtc_state *cstate = to_sde_crtc_state(sde_crtc->base.state);
+	struct sde_cp_node *prop_node;
+
+	if (sde_crtc->pcc_in_planes == cstate->fod_layer)
+		return;
+
+	sde_crtc->pcc_in_planes = cstate->fod_layer;
+
+	list_for_each_entry(prop_node, &sde_crtc->active_list, active_list) {
+		if (prop_node->feature == SDE_CP_CRTC_DSPP_PCC) {
+			list_del_init(&prop_node->active_list);
+			sde_cp_update_list(prop_node, sde_crtc, true);
+			break;
+		}
+	}
+}
+
 void sde_cp_crtc_apply_properties(struct drm_crtc *crtc)
 {
 	struct sde_crtc *sde_crtc = NULL;
@@ -1792,6 +1819,8 @@ void sde_cp_crtc_apply_properties(struct drm_crtc *crtc)
 	}
 
 	mutex_lock(&sde_crtc->crtc_cp_lock);
+
+	sde_cp_crtc_update_pcc_location(sde_crtc);
 
 	if (list_empty(&sde_crtc->dirty_list) &&
 			list_empty(&sde_crtc->ad_dirty) &&

@@ -4953,6 +4953,7 @@ sde_crtc_fod_atomic_check(struct sde_crtc_state *cstate,
 		alpha = dsi_panel_get_fod_dim_alpha(display->panel);
 	}
 
+	cstate->fod_layer = fod_plane_idx != cnt;
 	cstate->fod_dim_alpha = alpha;
 
 	for (plane_idx = 0; plane_idx < cnt; plane_idx++) {
