@@ -3,7 +3,7 @@
 #the pgo support is unused right now
 #
 #usage: ./build_kernel.sh lto [noroot]
-#  noroot: disables KernelSU, SUSFS and NoMount
+#  noroot: disables KernelSU, SUSFS and NoMount. Only creates the zip, does not flash it
 
 unset LLVM
 #GCC SETUP
@@ -168,6 +168,11 @@ PYEOF
 
 	#save a copy
 	cp -v $KERNELZIP ~/build
+
+	if [[ -n $VARIANT ]]; then
+		echo "NOROOT: zip saved in ~/build, not flashed."
+		exit 0
+	fi
 
 	#this will wait for the device to try to flash automatically
 	while true; do
