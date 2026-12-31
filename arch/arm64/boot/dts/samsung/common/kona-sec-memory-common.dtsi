@@ -57,7 +57,7 @@
 	qcom,ion {
 		qcom,ion-heap@30 { /* CAMERA HEAP  */
 			reg = <30>;
-			qcom,ion-heap-type = "RBIN";
+			qcom,ion-heap-type = "SYSTEM";
 		};
 	};
 };

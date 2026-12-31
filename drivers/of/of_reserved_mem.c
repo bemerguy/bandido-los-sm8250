@@ -125,15 +125,6 @@ static int __init __reserved_mem_alloc_size(unsigned long node,
 	}
 	size = dt_mem_next_cell(dt_root_size_cells, &prop);
 
-#ifdef CONFIG_ION_RBIN_HEAP_EXCEPTION
-	if (of_get_flat_dt_prop(node, "ion,recyclable", NULL) &&
-			need_ion_rbin_heap()) {
-		prop = of_get_flat_dt_prop(node, "rbin_size", NULL);
-		if (prop)
-			size = be32_to_cpup(prop);
-		pr_info("%s rbin_size %llx", __func__, size);
-	}
-#endif
 	nomap = of_get_flat_dt_prop(node, "no-map", NULL) != NULL;
 
 	prop = of_get_flat_dt_prop(node, "alignment", &len);
@@ -310,11 +301,6 @@ void __init fdt_init_reserved_mem(void)
 		if (err == 0) {
 			__reserved_mem_init_node(rmem);
 			nomap = of_get_flat_dt_prop(node, "no-map", NULL) != NULL;
-#ifdef CONFIG_ION_RBIN_HEAP
-			if (of_get_flat_dt_prop(node, "ion,recyclable", NULL) &&
-					need_ion_rbin_heap())
-				rmem->reusable = true;
-#endif
 			record_memsize_reserved(rmem->name, rmem->base,
 						rmem->size, nomap,
 						rmem->reusable);

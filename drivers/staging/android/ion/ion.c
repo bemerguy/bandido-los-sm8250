@@ -1165,7 +1165,6 @@ struct dma_buf *ion_alloc(size_t len, unsigned int heap_id_mask,
 		if (heap->type == ION_HEAP_TYPE_SYSTEM ||
 		    heap->type == ION_HEAP_TYPE_CARVEOUT ||
 		    heap->type == (enum ion_heap_type)ION_HEAP_TYPE_HYP_CMA ||
-		    heap->type == (enum ion_heap_type)ION_HEAP_TYPE_RBIN ||
 		    heap->type ==
 			(enum ion_heap_type)ION_HEAP_TYPE_SYSTEM_SECURE) {
 			type_valid = true;

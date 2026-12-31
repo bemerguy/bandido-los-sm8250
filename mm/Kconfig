@@ -959,13 +959,6 @@ config KSWAPD_PERFTUNE
 	help
 	  This provides sysctl node to set kswapd cpu affinity.
 
-config RBIN
-	bool "RBIN memory support"
-	default n
-	select CLEANCACHE
-	help
-	  This provides RBIN functionality in memory management.
-
 config PAGE_BOOST
 	bool "PAGE_BOOST feature"
 	depends on MMU
