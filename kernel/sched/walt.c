@@ -3399,6 +3399,7 @@ void walt_irq_work(struct irq_work *irq_work)
 	bool is_migration = false, is_asym_migration = false;
 	u64 total_grp_load = 0, min_cluster_grp_load = 0;
 	int level = 0;
+	int nr_big = 0;
 	unsigned long flags;
 
 	/* Am I the window rollover work or the migration work? */
@@ -3433,6 +3434,8 @@ void walt_irq_work(struct irq_work *irq_work)
 				is_asym_migration = true;
 				rq->notif_pending = false;
 			}
+			nr_big += is_min_capacity_cluster(cluster) ?
+					walt_big_tasks(cpu) : rq->nr_running;
 		}
 
 		cluster->aggr_grp_load = aggr_grp_load;
@@ -3522,8 +3525,12 @@ void walt_irq_work(struct irq_work *irq_work)
 	for_each_cpu(cpu, cpu_possible_mask)
 		raw_spin_unlock(&cpu_rq(cpu)->lock);
 
-	if (!is_migration)
+	if (!is_migration) {
+		/* core_ctl does this with its own averages */
+		if (!IS_ENABLED(CONFIG_SCHED_CORE_CTL))
+			walt_rotation_checkpoint(nr_big);
 		core_ctl_check(this_rq()->window_start);
+	}
 }
 
 void walt_rotation_checkpoint(int nr_big)
